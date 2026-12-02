@@ -21,7 +21,7 @@ const NAV_ITEMS: NavItem[] = [
     href: "/nivel",
     matches: ["/nivel", "/lectie", "/chestionar", "/instrumente"],
   },
-  { label: "Examen", Icon: ClipboardCheckIcon, matches: [] },
+  { label: "Examen", Icon: ClipboardCheckIcon, href: "/examen", matches: ["/examen"] },
   { label: "Bugetul meu", Icon: WalletIcon, matches: [] },
 ];
 

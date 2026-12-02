@@ -226,35 +226,40 @@ Cu pragul de 90%, fiecare nivel are nevoie de **cel puțin 30 de întrebări** �
 
 ## Design comun (#3)
 
-Toate ecranele folosesc aceeași paletă, același font și componentele din `components/`.
+Toate ecranele folosesc aceeași paletă, aceleași fonturi și componentele din `components/`.
 Pagina `/demo` le arată pe toate, cu date din `content/example.json`.
 
 ### Fonturi
 
-- **Geist** pentru tot textul aplicației (inclusiv diacriticele ă, â, î, ș, ț).
-- **Geist Mono** doar pentru cifre sau cod, dacă e nevoie (`font-mono`).
+- **Bricolage Grotesque** pentru titluri (`h1`, `h2`, `h3` îl primesc automat) și pentru alte
+  elemente scoase în evidență, prin clasa `font-display` (ex. numerele nivelurilor, numele
+  aplicației din bara de sus). Se folosește în grosimile 700 și 800.
+- **Atkinson Hyperlegible Next** pentru tot restul textului (implicit, `font-sans`), în grosimile
+  400 și 700. E gândit pentru citire ușoară și are toate diacriticele (ă, â, î, ș, ț).
 
 Fonturile se încarcă prin `next/font/google` în `app/layout.tsx`, deci nu depind de
-fonturile instalate pe telefon.
+fonturile instalate pe dispozitiv (telefon sau calculator).
 
 ### Paleta de culori
 
 Culorile sunt definite o singură dată în `app/globals.css` și se folosesc ca clase Tailwind
 (ex. `bg-primary`, `text-correct`, `bg-wrong-soft`). Nu se scriu culori hex direct în componente.
 
-| Rol                   | Clasă Tailwind                           | Luminos               | Întunecat             |
-| --------------------- | ---------------------------------------- | --------------------- | --------------------- |
-| Fundal pagină / text  | `bg-background` / `text-foreground`      | `#ffffff` / `#171717` | `#0a0a0a` / `#ededed` |
-| Fundal card / margine | `bg-surface` / `border-border`           | `#ffffff` / `#e5e5e5` | `#171717` / `#2e2e2e` |
-| Text secundar         | `text-muted`                             | `#525252`             | `#a3a3a3`             |
-| Acțiune principală    | `bg-primary` + `text-primary-foreground` | `#1d4ed8`             | `#60a5fa`             |
-| Disponibil (fundal)   | `bg-primary-soft`                        | `#dbeafe`             | `#172554`             |
-| Corect / trecut       | `text-correct` / `bg-correct-soft`       | `#15803d` / `#dcfce7` | `#4ade80` / `#052e16` |
-| Greșit                | `text-wrong` / `bg-wrong-soft`           | `#b91c1c` / `#fee2e2` | `#f87171` / `#450a0a` |
-| Blocat                | `text-locked` / `bg-locked-soft`         | `#525252` / `#f5f5f5` | `#a3a3a3` / `#262626` |
+| Rol                        | Clasă Tailwind                           | Luminos               | Întunecat             |
+| -------------------------- | ---------------------------------------- | --------------------- | --------------------- |
+| Fundal pagină / text       | `bg-background` / `text-foreground`      | `#f1f3ef` / `#18233a` | `#11161f` / `#eef0ec` |
+| Fundal card / margine      | `bg-surface` / `border-border`           | `#ffffff` / `#dde1da` | `#1a2130` / `#2a3344` |
+| Fundal discret (hover)     | `bg-tint`                                | `#e8ebe6`             | `#161c28`             |
+| Text secundar              | `text-muted`                             | `#5e6a7d`             | `#a3acbc`             |
+| Acțiune principală         | `bg-primary` + `text-primary-foreground` | `#18233a` / `#ffffff` | `#c9d4ea` / `#11161f` |
+| Disponibil (fundal)        | `bg-primary-soft`                        | `#e4e8f0`             | `#222b3d`             |
+| „Ești aici” (nivel curent) | `bg-here` + `text-here-foreground`       | `#f5b700` / `#18233a` | `#f5b700` / `#11161f` |
+| Corect / trecut            | `text-correct` / `bg-correct-soft`       | `#1e7a4f` / `#e6f3ec` | `#5bc28e` / `#12301f` |
+| Greșit                     | `text-wrong` / `bg-wrong-soft`           | `#b83a34` / `#fcedeb` | `#f0857f` / `#3a1a19` |
+| Blocat                     | `text-locked` / `bg-locked-soft`         | `#5e6a7d` / `#e8ebe6` | `#a3acbc` / `#1f2634` |
 
-Modul întunecat se aplică automat după setarea telefonului. Toate perechile text/fundal au
-contrast de minimum 4.5:1 (WCAG AA).
+Modul întunecat se aplică automat după setarea dispozitivului (telefon sau calculator).
+Toate perechile text/fundal au contrast de minimum 4.5:1 (WCAG AA).
 
 ### Componente
 
@@ -302,11 +307,11 @@ Regulile complete (board, Definition of Done, Git, daily, retrospectivă, calend
 - Username-ul se trimite la înregistrare în metadata:
 
 ```ts
-  supabase.auth.signUp({
-    email,
-    password,
-    options: { data: { username } },
-  });
+supabase.auth.signUp({
+  email,
+  password,
+  options: { data: { username } },
+});
 ```
 
 - Dacă username-ul lipsește, se generează unul din email.

@@ -164,7 +164,11 @@ export async function saveAnswer(attemptId: number, questionId: number, selected
         question_id: questionId,
         given_answer: JSON.stringify(uniqueSelected),
       });
-      if (wrongError) {
+      // Verificarea de mai sus și insertul nu sunt atomice: la două răspunsuri trimise
+      // simultan la aceeași întrebare, ambele pot trece de `!existing` și al doilea insert
+      // lovește indexul unic parțial (user_id + question_id nerezolvat) → `23505`. Nu e o
+      // eroare reală — greșeala e deja în „Întrebările mele greșite", deci o ignorăm.
+      if (wrongError && wrongError.code !== "23505") {
         throw new Error(`Nu am putut salva greșeala: ${wrongError.message}`);
       }
     }

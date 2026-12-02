@@ -115,6 +115,17 @@ export async function startLevelTest(levelId: number) {
   const { id: attemptId } = await createAttempt("level_test", levelId);
   const questions = selectTestItems(questionPool, previousIds, LEVEL_TEST_QUESTION_COUNT);
 
+  // 5. Salvăm setul servit pe încercare (prin admin — userul nu scrie în quiz_attempts),
+  //    ca saveTestAnswer să poată respinge răspunsurile la întrebări din afara testului.
+  const admin = createAdminClient();
+  const { error: setError } = await admin
+    .from("quiz_attempts")
+    .update({ question_ids: questions.map((question) => question.id) })
+    .eq("id", attemptId);
+  if (setError) {
+    throw new Error(`Nu am putut salva setul de întrebări al testului: ${setError.message}`);
+  }
+
   return { attemptId, questions };
 }
 
@@ -124,55 +135,90 @@ export async function startLevelTest(levelId: number) {
  * `finishLevelTest`). Răspunsul e evaluat și salvat pe server.
  */
 export async function saveTestAnswer(attemptId: number, questionId: number, selected: number[]) {
+  // Întrebarea trebuie să facă parte din setul atribuit ACESTEI încercări, nu doar
+  // din nivel — altfel clientul ar putea trimite răspunsuri la alte întrebări ale
+  // nivelului, care ar intra în scor. Citim setul cu clientul de sesiune: RLS permite
+  // doar propriile încercări, deci verifică și proprietarul.
+  const supabase = await createClient();
+  const { data: attempt, error } = await supabase
+    .from("quiz_attempts")
+    .select("question_ids")
+    .eq("id", attemptId)
+    .single();
+
+  if (error || !attempt) {
+    throw new Error("Încercarea nu există sau nu îți aparține.");
+  }
+  const questionIds = (attempt.question_ids as number[] | null) ?? [];
+  if (!questionIds.includes(questionId)) {
+    throw new Error("Întrebarea nu face parte din acest test.");
+  }
+
   return saveAnswer(attemptId, questionId, selected);
 }
 
 /**
- * Răspunsurile încercării, îmbinate cu întrebările, pentru review-ul de la final.
- * Cheia de răspuns și explicația se citesc DOAR pe server (admin) și se întorc
- * abia după încheierea testului.
+ * Review-ul de la final: TOATE cele 10 întrebări servite (setul de pe încercare),
+ * îmbinate cu răspunsurile date — întrebările fără răspuns apar cu `selected: []` și
+ * `isCorrect: false`. Cheia de răspuns și explicația se citesc DOAR pe server (admin)
+ * și se întorc abia după încheierea testului.
+ *
+ * Proprietarul încercării e deja verificat de apelant (`finishLevelTest`), deci aici
+ * citim cu clientul admin.
  */
 async function buildReview(attemptId: number): Promise<LevelTestReviewItem[]> {
-  const supabase = await createClient();
+  const admin = createAdminClient();
 
-  // Răspunsurile proprii (RLS garantează că sunt ale userului).
-  const { data: answers, error } = await supabase
-    .from("attempt_answers")
-    .select("question_id, selected, is_correct, answered_at")
-    .eq("attempt_id", attemptId)
-    .order("answered_at", { ascending: true });
+  // Setul servit, ca review-ul să acopere toate întrebările, nu doar cele răspunse.
+  const { data: attempt, error: attemptError } = await admin
+    .from("quiz_attempts")
+    .select("question_ids")
+    .eq("id", attemptId)
+    .single();
 
-  if (error) {
-    throw new Error(`Nu am putut încărca răspunsurile: ${error.message}`);
+  if (attemptError || !attempt) {
+    throw new Error("Încercarea nu există.");
   }
-  const rows = answers ?? [];
-  if (rows.length === 0) {
+  const servedIds = (attempt.question_ids as number[] | null) ?? [];
+  if (servedIds.length === 0) {
     return [];
   }
 
+  // Răspunsurile date (pot fi mai puține decât setul servit).
+  const { data: answers, error: answersError } = await admin
+    .from("attempt_answers")
+    .select("question_id, selected, is_correct")
+    .eq("attempt_id", attemptId);
+
+  if (answersError) {
+    throw new Error(`Nu am putut încărca răspunsurile: ${answersError.message}`);
+  }
+  const answerById = new Map((answers ?? []).map((row) => [row.question_id as number, row]));
+
   // Cheia de răspuns + explicația: doar pe server (admin ocolește RLS pe `questions`).
-  const admin = createAdminClient();
-  const questionIds = rows.map((row) => row.question_id as number);
   const { data: questions, error: questionsError } = await admin
     .from("questions")
     .select("id, question_text, options, correct_answers, explanation")
-    .in("id", questionIds);
+    .in("id", servedIds);
 
   if (questionsError) {
     throw new Error(`Nu am putut încărca întrebările: ${questionsError.message}`);
   }
+  const questionById = new Map(
+    (questions ?? []).map((question) => [question.id as number, question]),
+  );
 
-  const byId = new Map((questions ?? []).map((question) => [question.id as number, question]));
-
-  return rows.map((row) => {
-    const question = byId.get(row.question_id as number);
+  // Ordinea servită; întrebările fără răspuns apar cu selected:[] și isCorrect:false.
+  return servedIds.map((questionId) => {
+    const question = questionById.get(questionId);
+    const answer = answerById.get(questionId);
     return {
-      questionId: row.question_id as number,
+      questionId,
       questionText: (question?.question_text as string) ?? "",
       options: (question?.options as string[]) ?? [],
-      selected: (row.selected as number[]) ?? [],
+      selected: (answer?.selected as number[] | undefined) ?? [],
       correctAnswers: (question?.correct_answers as number[]) ?? [],
-      isCorrect: row.is_correct as boolean,
+      isCorrect: (answer?.is_correct as boolean | undefined) ?? false,
       explanation: (question?.explanation as string | null) ?? null,
     };
   });
@@ -195,7 +241,7 @@ export async function finishLevelTest(attemptId: number) {
   // Citim încercarea cu clientul de sesiune (RLS verifică proprietarul).
   const { data: attempt, error: attemptError } = await supabase
     .from("quiz_attempts")
-    .select("type")
+    .select("type, finished_at, score, total_questions, passed")
     .eq("id", attemptId)
     .single();
 
@@ -204,6 +250,19 @@ export async function finishLevelTest(attemptId: number) {
   }
   if (attempt.type !== "level_test") {
     throw new Error("Încercarea nu este un test de nivel.");
+  }
+
+  // Idempotent: dacă încercarea e deja încheiată (ex. buildReview a eșuat la prima
+  // finalizare, după ce finishAttempt setase deja finished_at), întoarcem din nou
+  // scorul stocat + review-ul, FĂRĂ să mai modificăm încercarea. Altfel, un retry ar
+  // fi respins de finishAttempt și rezultatul s-ar pierde definitiv.
+  if (attempt.finished_at) {
+    return {
+      score: (attempt.score as number) ?? 0,
+      total: (attempt.total_questions as number) ?? LEVEL_TEST_QUESTION_COUNT,
+      passed: (attempt.passed as boolean | null) ?? null,
+      review: await buildReview(attemptId),
+    };
   }
 
   const result = await finishAttempt(attemptId, "completed");

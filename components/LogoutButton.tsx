@@ -17,8 +17,8 @@ export default function LogoutButton() {
       const result = await signOut();
       if (result.success) {
         // Reîncărcare completă intenționată: golește din browser paginile contului după deconectare.
-      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-      window.location.assign("/start");
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+        window.location.assign("/start");
         return;
       }
       setFailed(true);

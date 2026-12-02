@@ -11,6 +11,8 @@ import {
   MIN_PASSWORD_LENGTH,
   NETWORK_ERROR,
   type RegisterFields,
+  USERNAME_MAX_LENGTH,
+  USERNAME_MIN_LENGTH,
   validateRegister,
 } from "@/lib/auth-validation";
 
@@ -26,7 +28,7 @@ export default function RegisterForm() {
   const [errors, setErrors] = useState<FieldErrors<RegisterFields>>({});
   const [formError, setFormError] = useState("");
   const [pending, setPending] = useState(false);
-  const [sentTo, setSentTo] = useState("");
+  const [created, setCreated] = useState(false);
 
   function update(field: RegisterFields, value: string) {
     setValues((previous) => ({ ...previous, [field]: value }));
@@ -43,10 +45,16 @@ export default function RegisterForm() {
 
     setPending(true);
     try {
-      const email = values.email.trim();
-      const result = await signUp(values.username.trim(), email, values.password);
+      const result = await signUp(values.username.trim(), values.email.trim(), values.password);
+      if (result.success && result.signedIn) {
+        // Decizie PO: confirmarea pe email e oprită pentru MVP 1, deci după înregistrare
+        // utilizatorul ajunge direct în Acasă. Reîncărcare completă, ca la login.
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+        window.location.assign("/");
+        return;
+      }
       if (result.success) {
-        setSentTo(email);
+        setCreated(true);
       } else {
         setFormError(result.error);
       }
@@ -56,16 +64,14 @@ export default function RegisterForm() {
     setPending(false);
   }
 
-  // Contul e creat, dar Supabase cere confirmarea emailului înainte de primul login.
-  if (sentTo) {
+  // Rezervă: dacă Supabase cere totuși confirmarea emailului, contul e creat,
+  // dar sesiunea nu e deschisă încă.
+  if (created) {
     return (
       <div role="status" className="flex flex-col gap-4">
         <div className="border-correct bg-correct-soft rounded-lg border p-4">
           <p className="text-correct font-semibold">Contul a fost creat</p>
-          <p className="mt-1">
-            Ți-am trimis un email de confirmare la <strong>{sentTo}</strong>. Deschide linkul din
-            el, apoi intră în cont.
-          </p>
+          <p className="mt-1">Intră în cont cu emailul și parola alese ca să continui.</p>
         </div>
         <Link
           href="/login"
@@ -88,6 +94,12 @@ export default function RegisterForm() {
         error={errors.username}
         onChange={(event) => update("username", event.target.value)}
       />
+      {!errors.username && (
+        <p className="text-muted -mt-2 text-sm">
+          Între {USERNAME_MIN_LENGTH} și {USERNAME_MAX_LENGTH} de caractere: litere fără diacritice,
+          cifre, „_” sau „.”.
+        </p>
+      )}
       <FormField
         id="email"
         label="Email"

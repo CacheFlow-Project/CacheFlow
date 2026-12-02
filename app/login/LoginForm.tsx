@@ -37,9 +37,9 @@ export default function LoginForm() {
     try {
       const result = await signIn(values.email.trim(), values.password);
       if (result.success) {
-      // Reîncărcare completă intenționată: Next.js păstra în memorie formularul completat.
-      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-      window.location.assign("/");
+        // Reîncărcare completă intenționată: Next.js păstra în memorie formularul completat.
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+        window.location.assign("/");
         return;
       }
       setFormError(result.error);

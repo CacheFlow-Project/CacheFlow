@@ -13,9 +13,15 @@ import { isPublicRoute } from "@/lib/public-routes";
 export async function proxy(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const isPublic = isPublicRoute(request.nextUrl.pathname);
 
-  // Fără Supabase configurat, aplicația pornește normal (dev fără `.env.local`).
   if (!url || !anonKey) {
+    // În producție nu lăsăm ecranele protejate deschise când lipsește configurarea
+    // Supabase: fără ea nu putem verifica sesiunea.
+    if (process.env.NODE_ENV === "production" && !isPublic) {
+      return redirectTo(request, NextResponse.next({ request }), "/start");
+    }
+    // În dezvoltare aplicația pornește și fără `.env.local`.
     return NextResponse.next({ request });
   }
 
@@ -41,24 +47,36 @@ export async function proxy(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  // Protecția rutelor (#53)
-  const isPublic = isPublicRoute(request.nextUrl.pathname);
+  // Apelurile de Server Actions (header-ul Next-Action) nu se redirecționează: un redirect
+  // aici ar strica răspunsul așteptat de formular. Funcțiile din backend/ verifică
+  // singure sesiunea.
+  if (request.headers.has("next-action")) {
+    return response;
+  }
 
   // Fără sesiune, ecranele protejate trimit la ecranul de start (Am cont / Sunt nou).
   if (!user && !isPublic) {
-    const redirectUrl = request.nextUrl.clone();
-    redirectUrl.pathname = "/start";
-    return NextResponse.redirect(redirectUrl);
+    return redirectTo(request, response, "/start");
   }
 
   // Cine e deja logat nu mai are ce căuta pe start / login / înregistrare.
   if (user && isPublic) {
-    const redirectUrl = request.nextUrl.clone();
-    redirectUrl.pathname = "/";
-    return NextResponse.redirect(redirectUrl);
+    return redirectTo(request, response, "/");
   }
 
   return response;
+}
+
+/**
+ * Redirecționează păstrând cookie-urile de sesiune pe care getUser() tocmai le-a
+ * reîmprospătat. Fără ele, un utilizator cu tokenul expirat ar fi delogat aleatoriu.
+ */
+function redirectTo(request: NextRequest, response: NextResponse, pathname: string) {
+  const redirectUrl = request.nextUrl.clone();
+  redirectUrl.pathname = pathname;
+  const redirect = NextResponse.redirect(redirectUrl);
+  response.cookies.getAll().forEach((cookie) => redirect.cookies.set(cookie));
+  return redirect;
 }
 
 export const config = {

@@ -1,17 +1,18 @@
 -------------------------------------------------------
--- #48 (review): ascunde corectitudinea până la finalul testului și blochează
--- scrierea directă din browser în tabelele de răspunsuri.
+-- #48 (review): ascunde corectitudinea din tabelele de răspunsuri până la finalul testului.
 --
--- Problema: politicile FOR ALL de pe `attempt_answers` și `wrong_answers` lăsau
--- utilizatorul autentificat:
---   1) să CITEASCĂ direct `is_correct` și greșelile în timpul unui test/examen
---      neîncheiat, deci să vadă corectitudinea înainte de final (AGENTS.md §7);
---   2) să SCRIE direct (INSERT/UPDATE) rânduri cu `is_correct = true`, ocolind
---      evaluarea de pe server.
+-- Scrierile din browser erau DEJA blocate din migrația 20261126000000 (politicile pentru
+-- `authenticated` sunt doar SELECT; toate scrierile se fac prin `service_role`). Problema
+-- rămasă e CITIREA: acea migrație a lăsat pe `attempt_answers` politica permisivă
+-- „Utilizatorul isi vede raspunsurile din incercari", care expune `is_correct` ORICÂND.
+-- Astfel userul vede corectitudinea în timpul unui test/examen neîncheiat (AGENTS.md §7) și
+-- poate retrimite până iese corect. Politicile RLS se ADUNĂ (OR), deci o politică nouă mai
+-- strictă NU e de ajuns cât timp cea veche rămâne — trebuie ștearsă explicit.
 --
--- Toate scrierile legitime se fac prin `service_role` (Server Actions), care ocolește
--- RLS. Prin urmare userul autentificat nu mai primește nicio politică de scriere, iar
--- citirea e permisă doar după ce corectitudinea nu mai e sensibilă.
+-- Aici înlocuim politicile de citire: răspunsurile unei încercări se pot citi doar după
+-- `finished_at`, iar greșelile unui test/examen neîncheiat rămân ascunse (cele de la
+-- exersare rămân vizibile imediat). Citirile de pe server folosesc `service_role` (ocolesc
+-- RLS), deci codul trebuie aplicat ÎNAINTEA acestei migrații, altfel scorul iese 0.
 -------------------------------------------------------
 
 -------------------------------------------------------
@@ -19,6 +20,9 @@
 -- Înainte de `finished_at`, `is_correct` nu trebuie să ajungă în browser. Scorul se
 -- calculează pe server, iar review-ul testului e servit tot de pe server (service_role).
 -------------------------------------------------------
+-- Politica permisivă rămasă din 20261126000000 — SURSA scurgerii; TREBUIE ștearsă.
+DROP POLICY IF EXISTS "Utilizatorul isi vede raspunsurile din incercari" ON public.attempt_answers;
+-- Numele mai vechi (din 20261112000001) și cel propriu, pentru idempotență la re-rulare.
 DROP POLICY IF EXISTS "Utilizatorul isi administreaza raspunsurile din incercari" ON public.attempt_answers;
 DROP POLICY IF EXISTS "Utilizatorul citeste raspunsurile din incercari incheiate" ON public.attempt_answers;
 

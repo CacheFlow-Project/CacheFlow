@@ -1,9 +1,13 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { markToolDone } from "@/backend/levels";
 import { type BudgetInput, calculateBalance } from "@/lib/budget";
 import Button from "@/components/Button";
 import Card from "@/components/Card";
+import FormAlert from "@/components/FormAlert";
 
 type Field = keyof BudgetInput;
 
@@ -50,7 +54,13 @@ function formatLei(bani: number): string {
 const INPUT_CLASSES =
   "min-h-11 w-full rounded-lg border border-border bg-background px-3 py-2 text-base";
 
-export default function BudgetSimulator() {
+type BudgetSimulatorProps = { levelId: number };
+
+export default function BudgetSimulator({ levelId }: BudgetSimulatorProps) {
+  const router = useRouter();
+  const [pending, setPending] = useState(false);
+  const [done, setDone] = useState(false);
+  const [error, setError] = useState("");
   const [values, setValues] = useState(EMPTY_VALUES);
   const [showUnexpected, setShowUnexpected] = useState(false);
   const [unexpectedName, setUnexpectedName] = useState("");
@@ -71,6 +81,19 @@ export default function BudgetSimulator() {
     setShowUnexpected(false);
     setUnexpectedName("");
     setUnexpectedAmount("");
+  }
+
+  async function handleFinish() {
+    setError("");
+    setPending(true);
+    try {
+      await markToolDone(levelId);
+      setDone(true);
+      router.refresh();
+    } catch {
+      setError("Nu am putut salva progresul. Încearcă din nou.");
+    }
+    setPending(false);
   }
 
   // Calculul se face în bani (numere întregi), ca să nu apară erori de rotunjire la zecimale.
@@ -158,6 +181,27 @@ export default function BudgetSimulator() {
         >
           {formatLei(balance)} lei
         </p>
+      </div>
+
+      <div className="mt-6 flex flex-col gap-3">
+        {error && <FormAlert message={error} />}
+        {done ? (
+          <>
+            <p role="status" className="text-correct font-semibold">
+              Progresul a fost salvat.
+            </p>
+            <Link
+              href={`/nivel/${levelId}`}
+              className="bg-primary text-primary-foreground hover:bg-primary/90 inline-flex min-h-12 items-center justify-center rounded-xl px-5 py-2 text-base font-semibold"
+            >
+              Înapoi la nivel
+            </Link>
+          </>
+        ) : (
+          <Button className="w-full" disabled={pending} onClick={handleFinish}>
+            {pending ? "Se salvează…" : "Am terminat"}
+          </Button>
+        )}
       </div>
     </Card>
   );

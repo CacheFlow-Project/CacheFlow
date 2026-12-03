@@ -183,6 +183,7 @@ Conținutul fiecărui nivel stă într-un fișier `content/level-N.json` (N de l
 
 ### Lecție
 
+- `id`: id stabil, ex. `L1-L01` (nivel + număr lecție). Nu se schimbă după import, pentru că după el se actualizează lecția în baza de date și rămâne legat progresul utilizatorilor;
 - `position`: ordinea lecției în nivel, de la 1;
 - `title`: titlul lecției;
 - `video_url`: linkul video;
@@ -216,11 +217,12 @@ npm run seed
 Ce face scriptul:
 
 - validează toate fișierele înainte de import; la eroare afișează fișierul și întrebarea problemă și nu importă nimic;
-- actualizează după `position` (nivel), `level_id` + `position` (lecție) și `id` (întrebare, salvat în `external_id`), deci rularea repetată nu creează duplicate și preia textele modificate;
+- actualizează după `position` (nivel) și după `id` (lecție și întrebare, salvat în `external_id`), deci rularea repetată nu creează duplicate și preia textele modificate. O lecție poate fi mutată pe altă poziție fără să-și piardă progresul;
+- arhivează întrebările scoase din JSON (`archived_at`): nu mai apar la exersare, test sau examen, dar răspunsurile date la ele rămân în istoric. O întrebare adăugată înapoi în JSON se dezarhivează;
 - avertizează dacă un nivel are sub 30 de întrebări;
-- afișează la final câte lecții și întrebări are fiecare nivel.
+- afișează la final câte lecții și întrebări are fiecare nivel și ce întrebări au fost arhivate.
 
-Întrebările șterse dintr-un fișier JSON nu se șterg din baza de date.
+Prima rulare după migrația `20261203120000` completează `external_id` pe lecțiile deja importate, după poziție. Pentru asta, la prima rulare lecțiile din JSON trebuie să fie pe aceleași poziții ca în baza de date.
 
 Cu pragul de 90%, fiecare nivel are nevoie de **cel puțin 30 de întrebări** în bancă, ca testele repetate să primească întrebări diferite. Fiecare întrebare e verificată de tester și aprobată de Product Owner înainte să intre în aplicație.
 

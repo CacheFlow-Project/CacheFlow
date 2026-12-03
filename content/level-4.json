@@ -5,6 +5,7 @@
   "tool": "dobanda-si-inflatia",
   "lessons": [
     {
+      "id": "L4-L01",
       "position": 1,
       "title": "Investiții și dobândă",
       "video_url": "https://example.com/video-de-completat",

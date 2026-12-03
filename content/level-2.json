@@ -5,6 +5,7 @@
   "tool": "joc-decizii",
   "lessons": [
     {
+      "id": "L2-L01",
       "position": 1,
       "title": "Economii și urgențe",
       "video_url": "https://example.com/video-de-completat",

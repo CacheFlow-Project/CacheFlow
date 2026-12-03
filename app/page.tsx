@@ -1,5 +1,10 @@
-import type { ComponentType, SVGProps } from "react";
+import { Suspense, type ComponentType, type ReactNode, type SVGProps } from "react";
 import Link from "next/link";
+import { connection } from "next/server";
+import { getHomeSummary } from "@/backend/home";
+import { getStudyTree } from "@/backend/levels";
+import LoadingState from "@/components/LoadingState";
+import ProgressBar from "@/components/ProgressBar";
 import {
   ArrowRightIcon,
   BookIcon,
@@ -7,7 +12,7 @@ import {
   ClipboardCheckIcon,
   WalletIcon,
 } from "@/components/icons";
-import { LEVELS, type LevelSteps } from "@/lib/levels";
+import type { LevelSteps } from "@/lib/levels";
 
 type Icon = ComponentType<SVGProps<SVGSVGElement>>;
 
@@ -27,63 +32,80 @@ const STEPS: { key: keyof LevelSteps; title: string; href: string; hint: string 
   },
 ];
 
-const SECTIONS: { title: string; status: string; Icon: Icon; href?: string }[] = [
-  { title: "Studiu", status: "", Icon: BookIcon, href: "/nivel" },
-  { title: "Examen", status: "În curând", Icon: ClipboardCheckIcon },
-  { title: "Bugetul meu", status: "În curând", Icon: WalletIcon },
-];
-
-// Pagina de start provizorie (#52): rămâne până la ecranul Acasă din #62.
+// Ecranul Acasă (#62): de aici alegi dacă înveți, dai un test sau îți faci bugetul.
+// Datele vin din getHomeSummary (#75) și getStudyTree (#78), din progresul salvat.
 export default function Home() {
-  const studiedCount = LEVELS.filter((level) => level.state === "studied").length;
-  const current = LEVELS.find((level) => level.state === "open");
-  const nextStep = current ? STEPS.find((step) => !current.steps[step.key]) : undefined;
-
   return (
     <main className="mx-auto w-full max-w-5xl px-4 py-8 sm:py-12">
       <h1 className="text-4xl font-extrabold tracking-tight sm:text-5xl">Bun venit</h1>
+      <Suspense fallback={<LoadingState label="Se încarcă progresul tău…" />}>
+        <HomeContent />
+      </Suspense>
+    </main>
+  );
+}
+
+async function HomeContent() {
+  // Progresul e diferit pentru fiecare utilizator, deci se citește la fiecare cerere.
+  await connection();
+  const [summary, levels] = await Promise.all([getHomeSummary(), getStudyTree()]);
+
+  const { studiedCount, totalLevels, testsPassedCount, finalExamAvailable, finalExamPassed } =
+    summary;
+  const current = levels.find((level) => level.state === "open");
+  const currentNumber = current ? levels.indexOf(current) + 1 : null;
+  const nextStep = current ? STEPS.find((step) => !current.steps[step.key]) : undefined;
+  const testsLeft = totalLevels - testsPassedCount;
+
+  return (
+    <>
       <p className="text-muted mt-2">
-        Ai studiat {studiedCount} din {LEVELS.length} niveluri.
+        Ai studiat {studiedCount} din {totalLevels} niveluri.
       </p>
 
       {/* Linia nivelurilor, ca stațiile unei linii de metrou (doar pe ecrane mari). */}
-      <ol className="mt-8 hidden grid-cols-4 sm:grid">
-        {LEVELS.map((level, index) => {
-          const isCurrent = level.state === "open";
-          return (
-            <li key={level.id} className="relative">
-              {index < LEVELS.length - 1 && (
+      {levels.length > 0 && (
+        <ol
+          className="mt-8 hidden sm:grid"
+          style={{ gridTemplateColumns: `repeat(${levels.length}, minmax(0, 1fr))` }}
+        >
+          {levels.map((level, index) => {
+            const isCurrent = level.state === "open";
+            return (
+              <li key={level.id} className="relative">
+                {index < levels.length - 1 && (
+                  <span
+                    aria-hidden="true"
+                    className={`absolute top-4 right-0 left-9 border-t-2 ${level.state === "studied" ? "border-correct" : "border-border border-dashed"}`}
+                  />
+                )}
                 <span
                   aria-hidden="true"
-                  className={`absolute top-4 right-0 left-9 border-t-2 ${level.state === "studied" ? "border-correct" : "border-border border-dashed"}`}
-                />
-              )}
-              <span
-                aria-hidden="true"
-                className={`font-display relative flex size-8 items-center justify-center rounded-full text-sm font-extrabold ${
-                  level.state === "studied"
-                    ? "bg-correct text-surface"
-                    : isCurrent
-                      ? "bg-here text-here-foreground ring-here/25 ring-4"
-                      : "border-border bg-background text-locked border-2"
-                }`}
-              >
-                {level.state === "studied" ? <CheckIcon className="size-4" /> : level.id}
-              </span>
-              <p className="text-muted mt-3 text-xs">
-                Nivelul {level.id}
-                {isCurrent && ", ești aici"}
-              </p>
-              <p className="text-sm font-bold">{level.name}</p>
-            </li>
-          );
-        })}
-      </ol>
+                  className={`font-display relative flex size-8 items-center justify-center rounded-full text-sm font-extrabold ${
+                    level.state === "studied"
+                      ? "bg-correct text-surface"
+                      : isCurrent
+                        ? "bg-here text-here-foreground ring-here/25 ring-4"
+                        : "border-border bg-background text-locked border-2"
+                  }`}
+                >
+                  {level.state === "studied" ? <CheckIcon className="size-4" /> : index + 1}
+                </span>
+                <p className="text-muted mt-3 text-xs">
+                  Nivelul {index + 1}
+                  {isCurrent && ", ești aici"}
+                </p>
+                <p className="text-sm font-bold">{level.name}</p>
+              </li>
+            );
+          })}
+        </ol>
+      )}
 
       <div className="mt-8 grid gap-4 lg:grid-cols-[1.6fr_1fr]">
         {current && nextStep && (
           <section className="border-border border-l-here bg-surface rounded-2xl border border-l-[6px] p-6 shadow-sm sm:p-8">
-            <p className="text-muted text-sm">Nivelul {current.id}</p>
+            <p className="text-muted text-sm">Nivelul {currentNumber}</p>
             <h2 className="mt-1 text-3xl font-extrabold tracking-tight">{current.name}</h2>
             <p className="mt-3 max-w-prose">{nextStep.hint}</p>
             <Link
@@ -97,35 +119,81 @@ export default function Home() {
         )}
 
         <ul className="divide-border border-border bg-surface flex flex-col divide-y overflow-hidden rounded-2xl border shadow-sm">
-          {SECTIONS.map(({ title, status, Icon, href }) => {
-            const row = (
-              <span className="flex items-center gap-4 p-4">
-                <span className="bg-tint text-foreground flex size-10 shrink-0 items-center justify-center rounded-xl">
-                  <Icon className="size-5" />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block font-bold">{title}</span>
-                  {status && <span className="text-muted block text-sm">{status}</span>}
-                </span>
-                {href && <ArrowRightIcon className="text-muted size-4" />}
-              </span>
-            );
-            return (
-              <li key={title}>
-                {href ? (
-                  <Link href={href} className="hover:bg-tint block transition-colors">
-                    {row}
-                  </Link>
-                ) : (
-                  <div aria-disabled="true" className="opacity-70">
-                    {row}
-                  </div>
-                )}
-              </li>
-            );
-          })}
+          <SectionRow title="Studiu" Icon={BookIcon} href="/nivel">
+            <span className="text-muted block text-sm">
+              {currentNumber !== null
+                ? `Nivelul ${currentNumber} din ${totalLevels}`
+                : `Ai studiat toate cele ${totalLevels} niveluri`}
+            </span>
+            <ProgressBar
+              className="mt-2"
+              value={totalLevels > 0 ? (studiedCount / totalLevels) * 100 : 0}
+              label={`Niveluri studiate: ${studiedCount} din ${totalLevels}`}
+            />
+          </SectionRow>
+
+          <SectionRow title="Examen" Icon={ClipboardCheckIcon} href="/examen">
+            <span className="text-muted block text-sm">
+              {testsPassedCount === 1
+                ? `1 test trecut din ${totalLevels}`
+                : `${testsPassedCount} teste trecute din ${totalLevels}`}
+            </span>
+            <span className="text-muted block text-sm">
+              {finalExamPassed
+                ? "Examenul final: trecut"
+                : finalExamAvailable
+                  ? "Examenul final: disponibil"
+                  : testsLeft === 1
+                    ? "Examenul final: blocat, mai ai 1 test de trecut"
+                    : `Examenul final: blocat, mai ai ${testsLeft} teste de trecut`}
+            </span>
+          </SectionRow>
+
+          {/* Decizie PO: până la #94, „Bugetul meu” arată doar „În curând”, fără link. */}
+          <SectionRow title="Bugetul meu" Icon={WalletIcon}>
+            <span className="text-muted block text-sm">În curând</span>
+          </SectionRow>
         </ul>
       </div>
-    </main>
+    </>
+  );
+}
+
+function SectionRow({
+  title,
+  Icon,
+  href,
+  children,
+}: {
+  title: string;
+  Icon: Icon;
+  href?: string;
+  children: ReactNode;
+}) {
+  const row = (
+    <div className="flex items-center gap-4 p-4">
+      <span className="bg-tint text-foreground flex size-10 shrink-0 items-center justify-center rounded-xl">
+        <Icon className="size-5" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <span className="block font-bold">{title}</span>
+        {children}
+      </div>
+      {href && <ArrowRightIcon className="text-muted size-4 shrink-0" />}
+    </div>
+  );
+
+  return (
+    <li>
+      {href ? (
+        <Link href={href} className="hover:bg-tint block transition-colors">
+          {row}
+        </Link>
+      ) : (
+        <div aria-disabled="true" className="opacity-70">
+          {row}
+        </div>
+      )}
+    </li>
   );
 }

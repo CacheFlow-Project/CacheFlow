@@ -129,48 +129,44 @@ export async function saveAnswer(attemptId: number, questionId: number, selected
 
   // 3. Salvăm răspunsul prin service_role (is_correct nu trebuie scris din browser).
   //    Proprietatea e deja verificată mai sus prin citirea încercării cu clientul de sesiune.
-  const { error: answerError } = await admin.from("attempt_answers").upsert(
-    {
-      attempt_id: attemptId,
-      question_id: questionId,
-      selected: uniqueSelected,
-      is_correct: isCorrect,
-    },
-    { onConflict: "attempt_id,question_id" },
-  );
+  //    INSERT, nu upsert (#147): contează doar primul răspuns la fiecare întrebare, deci
+  //    un răspuns retrimis nu poate schimba scorul (nici la exersare, nici la test).
+  //    Un trigger din baza de date respinge insertul dacă încercarea s-a încheiat între timp.
+  const { error: answerError } = await admin.from("attempt_answers").insert({
+    attempt_id: attemptId,
+    question_id: questionId,
+    selected: uniqueSelected,
+    is_correct: isCorrect,
+  });
 
+  if (answerError?.code === "23505") {
+    return answerAlreadySaved(
+      attemptId,
+      questionId,
+      attempt.type as AttemptType,
+      correct,
+      question,
+    );
+  }
+  if (answerError?.code === "P0001") {
+    throw new Error("Încercarea este deja încheiată.");
+  }
   if (answerError) {
     throw new Error(`Nu am putut salva răspunsul: ${answerError.message}`);
   }
 
-  // 4. Dacă e greșit, îl adăugăm în „Întrebările mele greșite" fără duplicate
-  //    pe o întrebare nerezolvată (indexul unic parțial e garda finală).
-  //    Citim cu `admin`: RLS pe `wrong_answers` ascunde răspunsurile greșite ale unui
-  //    test/examen neîncheiat (ca să nu se vadă corectitudinea înainte de final), deci
-  //    clientul de sesiune nu ar găsi rândul propriu în timpul testului.
+  // 4. Dacă e greșit, îl adăugăm în „Întrebările mele greșite". Fără verificare înainte:
+  //    indexul unic parțial (user_id + question_id nerezolvat) e garda, iar `23505`
+  //    înseamnă că greșeala e deja în listă (inclusiv la două răspunsuri simultane).
   if (!isCorrect) {
-    const { data: existing } = await admin
-      .from("wrong_answers")
-      .select("id")
-      .eq("user_id", userId)
-      .eq("question_id", questionId)
-      .is("resolved_at", null)
-      .maybeSingle();
-
-    if (!existing) {
-      const { error: wrongError } = await admin.from("wrong_answers").insert({
-        user_id: userId,
-        attempt_id: attemptId,
-        question_id: questionId,
-        given_answer: JSON.stringify(uniqueSelected),
-      });
-      // Verificarea de mai sus și insertul nu sunt atomice: la două răspunsuri trimise
-      // simultan la aceeași întrebare, ambele pot trece de `!existing` și al doilea insert
-      // lovește indexul unic parțial (user_id + question_id nerezolvat) → `23505`. Nu e o
-      // eroare reală — greșeala e deja în „Întrebările mele greșite", deci o ignorăm.
-      if (wrongError && wrongError.code !== "23505") {
-        throw new Error(`Nu am putut salva greșeala: ${wrongError.message}`);
-      }
+    const { error: wrongError } = await admin.from("wrong_answers").insert({
+      user_id: userId,
+      attempt_id: attemptId,
+      question_id: questionId,
+      given_answer: JSON.stringify(uniqueSelected),
+    });
+    if (wrongError && wrongError.code !== "23505") {
+      throw new Error(`Nu am putut salva greșeala: ${wrongError.message}`);
     }
   }
 
@@ -183,6 +179,40 @@ export async function saveAnswer(attemptId: number, questionId: number, selected
     };
   }
   return { saved: true as const };
+}
+
+/**
+ * Răspunsul la această întrebare era deja salvat (#147). Nu se schimbă nimic.
+ * - La exersare întoarcem același feedback ca la primul răspuns (corectitudinea lui).
+ * - La test / examen respingem cererea, fără să spunem ceva despre corectitudine.
+ */
+async function answerAlreadySaved(
+  attemptId: number,
+  questionId: number,
+  type: AttemptType,
+  correct: number[],
+  question: { explanation: unknown },
+) {
+  if (type !== "practice") {
+    throw new Error("Ai răspuns deja la această întrebare.");
+  }
+
+  const admin = createAdminClient();
+  const { data: first, error } = await admin
+    .from("attempt_answers")
+    .select("is_correct")
+    .eq("attempt_id", attemptId)
+    .eq("question_id", questionId)
+    .single();
+
+  if (error || !first) {
+    throw new Error("Nu am putut citi răspunsul salvat.");
+  }
+  return {
+    isCorrect: first.is_correct as boolean,
+    correctAnswers: correct,
+    explanation: (question.explanation as string | null) ?? null,
+  };
 }
 
 /**
@@ -208,10 +238,26 @@ export async function finishAttempt(attemptId: number, reason: EndedReason) {
     throw new Error("Încercarea este deja încheiată.");
   }
 
-  // Răspunsurile se citesc cu `admin`: încercarea e încă neîncheiată, iar RLS nu mai
-  // expune `attempt_answers` (deci nici `is_correct`) înainte de `finished_at`. Scorul
-  // se calculează oricum doar pe server (AGENTS.md §7). Proprietarul e deja verificat
-  // mai sus prin citirea încercării cu clientul de sesiune.
+  // 1. Încheiem întâi încercarea, atomic (#147): doar un apel trece de `finished_at is null`.
+  //    Din acest moment triggerul din baza de date respinge orice răspuns nou, iar un răspuns
+  //    salvat în paralel e fie deja scris (și numărat mai jos), fie respins.
+  const { data: closed, error: closeError } = await admin
+    .from("quiz_attempts")
+    .update({ finished_at: new Date().toISOString(), ended_reason: reason })
+    .eq("id", attemptId)
+    .eq("user_id", userId)
+    .is("finished_at", null)
+    .select("id");
+
+  if (closeError) {
+    throw new Error(`Nu am putut încheia încercarea: ${closeError.message}`);
+  }
+  if (!closed || closed.length === 0) {
+    throw new Error("Încercarea este deja încheiată.");
+  }
+
+  // 2. Răspunsurile se citesc cu `admin` (RLS nu expune `is_correct` în timpul testului).
+  //    Scorul se calculează doar pe server (AGENTS.md §7).
   const { data: answers, error: answersError } = await admin
     .from("attempt_answers")
     .select("is_correct")
@@ -237,23 +283,15 @@ export async function finishAttempt(attemptId: number, reason: EndedReason) {
     passed = null;
   }
 
-  // Scrierea scorului se face prin service_role (score/passed nu trebuie scrise din
-  // browser). `user_id` explicit, fiindcă service_role ocolește RLS.
+  // 3. Scrierea scorului se face prin service_role (score/passed nu trebuie scrise din browser).
   const { error: updateError } = await admin
     .from("quiz_attempts")
-    .update({
-      finished_at: new Date().toISOString(),
-      ended_reason: reason,
-      score,
-      total_questions: total,
-      passed,
-    })
+    .update({ score, total_questions: total, passed })
     .eq("id", attemptId)
-    .eq("user_id", userId)
-    .is("finished_at", null);
+    .eq("user_id", userId);
 
   if (updateError) {
-    throw new Error(`Nu am putut încheia încercarea: ${updateError.message}`);
+    throw new Error(`Nu am putut salva scorul: ${updateError.message}`);
   }
 
   return { score, total, passed };

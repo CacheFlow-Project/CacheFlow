@@ -42,9 +42,11 @@ async function requireUserId(): Promise<string> {
 async function getPreviousQuestionIds(userId: string, levelId: number): Promise<number[]> {
   const admin = createAdminClient();
 
+  // Setul SERVIT la încercarea anterioară (toate cele 10), nu doar întrebările la care s-a
+  // răspuns — altfel o întrebare servită dar nerăspunsă s-ar putea repeta la reîncercare.
   const { data: lastAttempt, error } = await admin
     .from("quiz_attempts")
-    .select("id")
+    .select("question_ids")
     .eq("user_id", userId)
     .eq("type", "level_test")
     .eq("level_id", levelId)
@@ -56,19 +58,7 @@ async function getPreviousQuestionIds(userId: string, levelId: number): Promise<
   if (error) {
     throw new Error(`Nu am putut verifica încercarea anterioară: ${error.message}`);
   }
-  if (!lastAttempt) {
-    return [];
-  }
-
-  const { data: answers, error: answersError } = await admin
-    .from("attempt_answers")
-    .select("question_id")
-    .eq("attempt_id", lastAttempt.id);
-
-  if (answersError) {
-    throw new Error(`Nu am putut citi întrebările anterioare: ${answersError.message}`);
-  }
-  return (answers ?? []).map((row) => row.question_id as number);
+  return (lastAttempt?.question_ids as number[] | null) ?? [];
 }
 
 /**

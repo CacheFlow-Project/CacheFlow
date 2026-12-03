@@ -99,14 +99,19 @@ export async function saveAnswer(attemptId: number, questionId: number, selected
     throw new Error("Întrebarea nu face parte din această încercare.");
   }
 
-  // Dacă încercarea are un set de întrebări fixat (testul de nivel salvează cele 10
-  // servite în `question_ids`), întrebarea trebuie să facă parte din el. Garda stă AICI,
-  // în funcția comună, fiindcă `saveAnswer` e Server Action apelabilă direct din browser:
-  // altfel un apel direct ar ocoli `saveTestAnswer` și ar băga în scor răspunsuri la alte
-  // întrebări ale nivelului (ex. cele de la exersare), umflând scorul.
+  // La test de nivel / examen răspunsul trebuie să facă parte din setul fixat la pornire
+  // (`question_ids`). Garda stă AICI, în funcția comună, fiindcă `saveAnswer` e Server
+  // Action apelabilă direct din browser: altfel un apel direct `createAttempt("level_test")`
+  // ar lăsa încercarea fără set, iar userul ar putea răspunde la întrebări știute de la
+  // exersare și trece testul. Deci: fără set => eroare; răspuns în afara setului => eroare.
   const servedIds = (attempt.question_ids as number[] | null) ?? null;
-  if (servedIds && servedIds.length > 0 && !servedIds.includes(questionId)) {
-    throw new Error("Întrebarea nu face parte din această încercare.");
+  if (attempt.type === "level_test" || attempt.type === "final_exam") {
+    if (!servedIds || servedIds.length === 0) {
+      throw new Error("Testul nu are set de întrebări. Pornește testul din nou.");
+    }
+    if (!servedIds.includes(questionId)) {
+      throw new Error("Întrebarea nu face parte din acest test.");
+    }
   }
 
   const correct = (question.correct_answers as number[]) ?? [];
@@ -196,11 +201,18 @@ export async function finishAttempt(attemptId: number, reason: EndedReason) {
     throw new Error(`Nu am putut calcula scorul: ${answersError.message}`);
   }
 
-  // La testul de nivel / examen cu set fixat numărăm DOAR răspunsurile la cele servite
-  // (`question_ids`), ca scorul să nu poată fi umflat cu răspunsuri la alte întrebări ale
-  // nivelului (ex. un 12/10). `saveAnswer` respinge deja întrebările din afara setului;
-  // aici e garda finală, inclusiv pentru răspunsuri salvate înainte de fixarea setului.
+  // Testul de nivel / examenul TREBUIE să aibă setul fixat la pornire. Fără el, o încercare
+  // creată printr-un apel direct `createAttempt("level_test")` (care ocolește `startLevelTest`)
+  // nu poate fi încheiată — altfel userul ar trece testul răspunzând la întrebări știute.
   const servedIds = (attempt.question_ids as number[] | null) ?? null;
+  if (attempt.type === "level_test" || attempt.type === "final_exam") {
+    if (!servedIds || servedIds.length === 0) {
+      throw new Error("Testul nu poate fi încheiat fără set de întrebări.");
+    }
+  }
+
+  // La test/examen numărăm DOAR răspunsurile la cele servite (`question_ids`), ca scorul să
+  // nu poată fi umflat cu răspunsuri la alte întrebări ale nivelului (ex. un 12/10).
   const counted =
     servedIds && servedIds.length > 0
       ? answers.filter((a) => servedIds.includes(a.question_id as number))

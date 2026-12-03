@@ -3,6 +3,7 @@
 import { useState } from "react";
 import AnswerFeedback from "@/components/AnswerFeedback";
 import Button from "@/components/Button";
+import FormAlert from "@/components/FormAlert";
 import { isExactMatch } from "@/lib/questions";
 
 export type QuestionMode = "practice" | "test" | "review";
@@ -24,8 +25,11 @@ type QuestionCardProps = {
   explanation?: string;
   /** Doar în review: variantele bifate de utilizator. */
   givenAnswer?: number[];
-  /** Apelat la „Trimite”, cu pozițiile bifate (practice și test). */
-  onSubmit?: (selected: number[]) => void;
+  /**
+   * Apelat la „Trimite”, cu pozițiile bifate (practice și test). Dacă întoarce un Promise,
+   * rezultatul apare după ce se termină; dacă eșuează, utilizatorul poate trimite din nou.
+   */
+  onSubmit?: (selected: number[]) => void | Promise<void>;
   /** Doar în practice: apelat la „Următoarea”. */
   onNext?: () => void;
 };
@@ -44,6 +48,8 @@ export default function QuestionCard({
 }: QuestionCardProps) {
   const [selected, setSelected] = useState<number[]>(mode === "review" ? givenAnswer : []);
   const [submitted, setSubmitted] = useState(mode === "review");
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
 
   const showResult = submitted && mode !== "test";
   const isCorrect = isExactMatch(selected, correct);
@@ -56,9 +62,16 @@ export default function QuestionCard({
     );
   }
 
-  function handleSubmit() {
-    onSubmit?.(selected);
-    if (mode === "practice") setSubmitted(true);
+  async function handleSubmit() {
+    setError("");
+    setPending(true);
+    try {
+      await onSubmit?.(selected);
+      if (mode === "practice") setSubmitted(true);
+    } catch {
+      setError("Nu am putut trimite răspunsul. Încearcă din nou.");
+    }
+    setPending(false);
   }
 
   function optionClasses(position: number): string {
@@ -81,7 +94,7 @@ export default function QuestionCard({
 
   return (
     <div>
-      <fieldset disabled={showResult}>
+      <fieldset disabled={showResult || pending}>
         <legend className="text-lg font-semibold">{question}</legend>
         <p className="text-muted mt-1 text-sm">Pot fi mai multe răspunsuri corecte.</p>
 
@@ -123,9 +136,20 @@ export default function QuestionCard({
           )}
         </>
       ) : (
-        <Button className="mt-4 w-full" disabled={selected.length === 0} onClick={handleSubmit}>
-          Trimite
-        </Button>
+        <>
+          {error && (
+            <div className="mt-4">
+              <FormAlert message={error} />
+            </div>
+          )}
+          <Button
+            className="mt-4 w-full"
+            disabled={selected.length === 0 || pending}
+            onClick={handleSubmit}
+          >
+            {pending ? "Se verifică…" : "Trimite"}
+          </Button>
+        </>
       )}
     </div>
   );

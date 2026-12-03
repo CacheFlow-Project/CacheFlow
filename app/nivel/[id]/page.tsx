@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import type { ComponentType, SVGProps } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { connection } from "next/server";
 import BackLink from "@/components/BackLink";
 import Card from "@/components/Card";
 import StatusBadge from "@/components/StatusBadge";
@@ -13,45 +14,47 @@ import {
   PlayIcon,
   TargetIcon,
 } from "@/components/icons";
-import { LEVEL_BADGE, LEVELS, type LevelSteps, getLevel } from "@/lib/levels";
+import { getStudyTree } from "@/backend/levels";
+import { LEVEL_BADGE, LEVELS, type LevelSteps } from "@/lib/levels";
 
 const STEPS: {
   key: keyof LevelSteps;
   title: string;
   description: string;
-  href: string;
+  href: (levelId: number) => string;
   Icon: ComponentType<SVGProps<SVGSVGElement>>;
 }[] = [
   {
     key: "lessons",
     title: "Lecții video",
     description: "Clipuri scurte despre tema nivelului.",
-    href: "/lectie",
+    href: () => "/lectie",
     Icon: PlayIcon,
   },
   {
     key: "practice",
     title: "Exersare",
     description: "Întrebări cu explicație după fiecare răspuns.",
-    href: "/chestionar",
+    href: (id) => `/nivel/${id}/exersare`,
     Icon: TargetIcon,
   },
   {
     key: "tool",
     title: "Instrument",
     description: "Aplici ce ai învățat într-un simulator.",
-    href: "/instrumente",
+    href: (id) => `/nivel/${id}/instrument`,
     Icon: CalculatorIcon,
   },
 ];
 
 type NivelPageProps = { params: Promise<{ id: string }> };
 
+// Doar adresele cunoscute la build (bara de sus are nevoie de ele); starea vine de pe server.
 export function generateStaticParams() {
   return LEVELS.map((level) => ({ id: String(level.id) }));
 }
 
-// Pagina se afișează imediat; doar partea care citește numărul nivelului din URL
+// Pagina se afișează imediat; doar partea care citește nivelul și progresul
 // stă în <Suspense>, cum recomandă Next.js 16 pentru navigare instantanee.
 export default function NivelPage({ params }: NivelPageProps) {
   return (
@@ -68,7 +71,9 @@ export default function NivelPage({ params }: NivelPageProps) {
 
 async function LevelContent({ params }: NivelPageProps) {
   const { id } = await params;
-  const level = getLevel(Number(id));
+  // Clientul Supabase citește ceasul (expirarea sesiunii), deci randăm doar la cerere.
+  await connection();
+  const level = (await getStudyTree()).find((item) => item.id === Number(id));
   if (!level) notFound();
 
   if (level.state === "locked") {
@@ -151,7 +156,7 @@ async function LevelContent({ params }: NivelPageProps) {
           return (
             <li key={key}>
               {unlocked ? (
-                <Link href={href} className="block rounded-2xl">
+                <Link href={href(level.id)} className="block rounded-2xl">
                   <Card interactive>{content}</Card>
                 </Link>
               ) : (

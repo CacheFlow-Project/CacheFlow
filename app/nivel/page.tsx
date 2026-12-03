@@ -1,29 +1,47 @@
+import { Suspense } from "react";
 import Link from "next/link";
+import { connection } from "next/server";
+import LoadingState from "@/components/LoadingState";
 import StatusBadge from "@/components/StatusBadge";
 import { ArrowRightIcon, CheckIcon, LockIcon } from "@/components/icons";
-import { LEVEL_BADGE, LEVELS, type LevelSteps } from "@/lib/levels";
+import { getStudyTree } from "@/backend/levels";
+import { LEVEL_BADGE, type LevelSteps } from "@/lib/levels";
 
-const STEPS: { key: keyof LevelSteps; title: string; href: string }[] = [
-  { key: "lessons", title: "Lecții video", href: "/lectie" },
-  { key: "practice", title: "Exersare", href: "/chestionar" },
-  { key: "tool", title: "Instrument", href: "/instrumente" },
+const STEPS: { key: keyof LevelSteps; title: string; href: (levelId: number) => string }[] = [
+  { key: "lessons", title: "Lecții video", href: () => "/lectie" },
+  { key: "practice", title: "Exersare", href: (id) => `/nivel/${id}/exersare` },
+  { key: "tool", title: "Instrument", href: (id) => `/nivel/${id}/instrument` },
 ];
 
 export default function StudiuPage() {
-  const studiedCount = LEVELS.filter((level) => level.state === "studied").length;
-
   return (
     <main className="mx-auto w-full max-w-2xl px-4 py-8 sm:py-12">
       <h1 className="text-4xl font-extrabold tracking-tight">Studiu</h1>
+      <Suspense fallback={<LoadingState label="Se încarcă nivelurile…" />}>
+        <StudyTree />
+      </Suspense>
+    </main>
+  );
+}
+
+// Progresul depinde de utilizatorul logat, deci se citește la fiecare cerere, în <Suspense>.
+async function StudyTree() {
+  // Clientul Supabase citește ceasul (expirarea sesiunii), deci randăm doar la cerere.
+  await connection();
+  const levels = await getStudyTree();
+  const studiedCount = levels.filter((level) => level.state === "studied").length;
+
+  return (
+    <>
       <p className="text-muted mt-2">
-        Nivelurile se deschid pe rând. Ai studiat {studiedCount} din {LEVELS.length}.
+        Nivelurile se deschid pe rând. Ai studiat {studiedCount} din {levels.length}.
       </p>
 
       {/* Traseul: linia plină e drumul făcut, cea punctată e ce urmează. */}
       <ol className="mt-8">
-        {LEVELS.map((level, index) => {
+        {levels.map((level, index) => {
           const badge = LEVEL_BADGE[level.state];
-          const isLast = index === LEVELS.length - 1;
+          const isLast = index === levels.length - 1;
           const isCurrent = level.state === "open";
           const nextStep = STEPS.find((step) => !level.steps[step.key]);
 
@@ -115,7 +133,7 @@ export default function StudiuPage() {
                     </ul>
                     {nextStep && (
                       <Link
-                        href={nextStep.href}
+                        href={nextStep.href(level.id)}
                         className="bg-primary text-primary-foreground hover:bg-primary/90 mt-4 flex min-h-12 items-center justify-center gap-2 rounded-xl px-5 font-semibold transition-all active:scale-[0.98]"
                       >
                         Continuă: {nextStep.title.toLowerCase()}
@@ -129,6 +147,6 @@ export default function StudiuPage() {
           );
         })}
       </ol>
-    </main>
+    </>
   );
 }

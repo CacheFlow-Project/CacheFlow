@@ -222,7 +222,7 @@ Ce face scriptul:
 - avertizează dacă un nivel are sub 30 de întrebări;
 - afișează la final câte lecții și întrebări are fiecare nivel și ce întrebări au fost arhivate.
 
-Prima rulare după migrația `20261203120000` completează `external_id` pe lecțiile deja importate, după poziție. Pentru asta, la prima rulare lecțiile din JSON trebuie să fie pe aceleași poziții ca în baza de date.
+Prima rulare după migrația `20261203200000` completează `external_id` pe lecțiile deja importate, după poziție. Pentru asta, la prima rulare lecțiile din JSON trebuie să fie pe aceleași poziții ca în baza de date.
 
 Cu pragul de 90%, fiecare nivel are nevoie de **cel puțin 30 de întrebări** în bancă, ca testele repetate să primească întrebări diferite. Fiecare întrebare e verificată de tester și aprobată de Product Owner înainte să intre în aplicație.
 

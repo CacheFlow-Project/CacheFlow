@@ -30,9 +30,13 @@ ALTER TABLE public.lessons
 ALTER TABLE public.questions
   ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ;
 
--- Aceleași coloane ca în 20261112000000_update_questins_schema.sql, plus filtrul.
-CREATE OR REPLACE VIEW public.questions_public
-WITH (security_invoker = true) AS
+-- Rulează după 20261203180000_fix_questions_public_view.sql (#158) și păstrează tot ce face
+-- aceasta: security_invoker = false, security_barrier = true și doar dreptul de citire pentru
+-- cei logați. În plus, ascunde întrebările arhivate.
+DROP VIEW IF EXISTS public.questions_public;
+
+CREATE VIEW public.questions_public
+WITH (security_invoker = false, security_barrier = true) AS
 SELECT
   id,
   external_id,
@@ -43,4 +47,5 @@ SELECT
 FROM public.questions
 WHERE archived_at IS NULL;
 
+REVOKE ALL ON public.questions_public FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON public.questions_public TO authenticated;

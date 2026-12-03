@@ -32,8 +32,6 @@ const STEPS: { key: keyof LevelSteps; title: string; href: string; hint: string 
   },
 ];
 
-const incomeFormat = new Intl.NumberFormat("ro-RO", { style: "currency", currency: "RON" });
-
 // Ecranul Acasă (#62): de aici alegi dacă înveți, dai un test sau îți faci bugetul.
 // Datele vin din getHomeSummary (#75) și getStudyTree (#78), din progresul salvat.
 export default function Home() {
@@ -151,13 +149,8 @@ async function HomeContent() {
             </span>
           </SectionRow>
 
-          {/* „Bugetul meu” (#64) nu există încă, deci rândul nu duce nicăieri, ca în meniu. */}
+          {/* Decizie PO: până la #94, „Bugetul meu” arată doar „În curând”, fără link. */}
           <SectionRow title="Bugetul meu" Icon={WalletIcon}>
-            <span className="text-muted block text-sm">
-              {summary.monthlyIncome !== null
-                ? `Venitul lunii: ${incomeFormat.format(summary.monthlyIncome)}`
-                : "Începe bugetul"}
-            </span>
             <span className="text-muted block text-sm">În curând</span>
           </SectionRow>
         </ul>

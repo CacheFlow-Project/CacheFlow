@@ -28,7 +28,7 @@ const STEPS: {
     key: "lessons",
     title: "Lecții video",
     description: "Clipuri scurte despre tema nivelului.",
-    href: () => "/lectie",
+    href: (id) => `/nivel/${id}/lectii`,
     Icon: PlayIcon,
   },
   {

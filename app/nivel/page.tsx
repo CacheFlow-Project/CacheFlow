@@ -8,7 +8,7 @@ import { getStudyTree } from "@/backend/levels";
 import { LEVEL_BADGE, type LevelSteps } from "@/lib/levels";
 
 const STEPS: { key: keyof LevelSteps; title: string; href: (levelId: number) => string }[] = [
-  { key: "lessons", title: "Lecții video", href: () => "/lectie" },
+  { key: "lessons", title: "Lecții video", href: (id) => `/nivel/${id}/lectii` },
   { key: "practice", title: "Exersare", href: (id) => `/nivel/${id}/exersare` },
   { key: "tool", title: "Instrument", href: (id) => `/nivel/${id}/instrument` },
 ];

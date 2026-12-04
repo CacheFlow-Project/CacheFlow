@@ -5,6 +5,7 @@
   "tool": "ore-de-munca",
   "lessons": [
     {
+      "id": "L3-L01",
       "position": 1,
       "title": "Taxe și salariu",
       "video_url": "https://example.com/video-de-completat",

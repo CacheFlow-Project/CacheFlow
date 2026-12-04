@@ -5,6 +5,7 @@
   "tool": "buget-personal",
   "lessons": [
     {
+      "id": "L1-L01",
       "position": 1,
       "title": "Bugetul personal",
       "video_url": "https://example.com/video-de-completat",

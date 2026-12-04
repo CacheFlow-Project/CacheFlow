@@ -26,3 +26,12 @@ export function totalExpenses(input: BudgetInput): number {
 export function calculateBalance(input: BudgetInput): number {
   return input.income - totalExpenses(input);
 }
+
+/**
+ * Spune dacă textul dintr-un câmp de sumă depășește limita simulatorului
+ * (BUDGET_MAX_AMOUNT_LEI). Acceptă virgulă sau punct la zecimale; câmpul gol nu depășește.
+ */
+export function exceedsMaxAmount(text: string, maxLei: number): boolean {
+  const amount = Number(text.replace(",", "."));
+  return Number.isFinite(amount) && amount > maxLei;
+}

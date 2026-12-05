@@ -4,7 +4,8 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { markToolDone } from "@/backend/levels";
-import { type BudgetInput, calculateBalance } from "@/lib/budget";
+import { type BudgetInput, calculateBalance, exceedsMaxAmount } from "@/lib/budget";
+import { BUDGET_MAX_AMOUNT_LEI } from "@/lib/config";
 import Button from "@/components/Button";
 import Card from "@/components/Card";
 import FormAlert from "@/components/FormAlert";
@@ -51,6 +52,9 @@ function formatLei(bani: number): string {
   });
 }
 
+// Mesajul afișat când cineva încearcă o sumă peste limită (#148).
+const LIMIT_MESSAGE = `Suma maximă este ${BUDGET_MAX_AMOUNT_LEI.toLocaleString("ro-RO")} lei.`;
+
 const INPUT_CLASSES =
   "min-h-11 w-full rounded-lg border border-border bg-background px-3 py-2 text-base";
 
@@ -65,15 +69,28 @@ export default function BudgetSimulator({ levelId }: BudgetSimulatorProps) {
   const [showUnexpected, setShowUnexpected] = useState(false);
   const [unexpectedName, setUnexpectedName] = useState("");
   const [unexpectedAmount, setUnexpectedAmount] = useState("");
+  // Câmpul în care s-a încercat ultima dată o sumă peste limită ("unexpected" = neprevăzută).
+  const [overLimit, setOverLimit] = useState<Field | "unexpected" | null>(null);
 
   function handleChange(field: Field, raw: string) {
     // Ignoră orice tastare care nu respectă formatul, ca să nu apară niciodată NaN.
     if (!AMOUNT_PATTERN.test(raw)) return;
+    // Peste limită, valoarea nu se schimbă, iar sub câmp apare un mesaj (#148).
+    if (exceedsMaxAmount(raw, BUDGET_MAX_AMOUNT_LEI)) {
+      setOverLimit(field);
+      return;
+    }
+    setOverLimit(null);
     setValues((previous) => ({ ...previous, [field]: raw }));
   }
 
   function handleUnexpectedAmount(raw: string) {
     if (!AMOUNT_PATTERN.test(raw)) return;
+    if (exceedsMaxAmount(raw, BUDGET_MAX_AMOUNT_LEI)) {
+      setOverLimit("unexpected");
+      return;
+    }
+    setOverLimit(null);
     setUnexpectedAmount(raw);
   }
 
@@ -81,6 +98,7 @@ export default function BudgetSimulator({ levelId }: BudgetSimulatorProps) {
     setShowUnexpected(false);
     setUnexpectedName("");
     setUnexpectedAmount("");
+    setOverLimit(null);
   }
 
   async function handleFinish() {
@@ -122,8 +140,14 @@ export default function BudgetSimulator({ levelId }: BudgetSimulatorProps) {
               placeholder="0"
               value={values[key]}
               onChange={(event) => handleChange(key, event.target.value)}
+              aria-describedby={overLimit === key ? `${key}-limita` : undefined}
               className={INPUT_CLASSES}
             />
+            {overLimit === key && (
+              <span id={`${key}-limita`} role="status" className="text-wrong text-sm">
+                {LIMIT_MESSAGE}
+              </span>
+            )}
           </label>
         ))}
       </div>
@@ -158,8 +182,14 @@ export default function BudgetSimulator({ levelId }: BudgetSimulatorProps) {
                   placeholder="0"
                   value={unexpectedAmount}
                   onChange={(event) => handleUnexpectedAmount(event.target.value)}
+                  aria-describedby={overLimit === "unexpected" ? "neprevazuta-limita" : undefined}
                   className={INPUT_CLASSES}
                 />
+                {overLimit === "unexpected" && (
+                  <span id="neprevazuta-limita" role="status" className="text-wrong text-sm">
+                    {LIMIT_MESSAGE}
+                  </span>
+                )}
               </label>
             )}
 

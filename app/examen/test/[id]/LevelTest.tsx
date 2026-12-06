@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { finishLevelTest, saveTestAnswer, startLevelTest } from "@/backend/level-test";
@@ -17,6 +17,9 @@ type TestResult = Awaited<ReturnType<typeof finishLevelTest>>;
 
 type LevelTestProps = { levelId: number };
 
+// Ținta specială pentru butonul Înapoi al browserului (în rest, ținta e adresa unui link).
+const BACK = "back";
+
 const LINK_CLASSES =
   "bg-primary text-primary-foreground hover:bg-primary/90 inline-flex min-h-12 w-full items-center justify-center rounded-xl px-5 py-2 font-semibold";
 
@@ -27,7 +30,14 @@ export default function LevelTest({ levelId }: LevelTestProps) {
   const [result, setResult] = useState<TestResult | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  const [confirmExit, setConfirmExit] = useState(false);
+  // Unde ar ajunge utilizatorul dacă iese din test: adresa unui link, "/examen" (butonul
+  // „Ieși din test”) sau BACK. Cât timp e null, confirmarea de ieșire nu se afișează.
+  const [exitTo, setExitTo] = useState<string | null>(null);
+  const confirmRef = useRef<HTMLDivElement>(null);
+  // true după ce utilizatorul a confirmat ieșirea, ca navigarea să nu mai fie oprită.
+  const leavingRef = useRef(false);
+  // Intrarea în plus din istoric (pentru butonul Înapoi) se adaugă o singură dată.
+  const historyGuardRef = useRef(false);
 
   const inProgress = session !== null && result === null;
 
@@ -42,6 +52,69 @@ export default function LevelTest({ levelId }: LevelTestProps) {
     return () => window.removeEventListener("beforeunload", warn);
   }, [inProgress]);
 
+  // Linkurile din aplicație (meniu, logo, bara de jos) schimbă pagina fără reîncărcare, deci
+  // beforeunload nu le prinde. Cât timp testul e în desfășurare, un click pe un link către
+  // altă pagină e oprit și apare confirmarea de ieșire (#164, review).
+  useEffect(() => {
+    if (!inProgress) return;
+    function interceptLink(event: MouseEvent) {
+      if (leavingRef.current || event.defaultPrevented || event.button !== 0) return;
+      // Ctrl/Cmd/Shift + click deschide linkul în altă filă: testul rămâne deschis aici.
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+      if (!(link instanceof HTMLAnchorElement)) return;
+      if (link.target && link.target !== "_self") return;
+      const url = new URL(link.href);
+      // Linkurile spre alte site-uri reîncarcă pagina, deci le prinde deja beforeunload.
+      if (url.origin !== window.location.origin) return;
+      if (url.pathname === window.location.pathname && url.search === window.location.search) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      setExitTo(url.pathname + url.search + url.hash);
+    }
+    // Faza de captură: rulează înaintea linkului, ca navigarea să nu mai pornească.
+    document.addEventListener("click", interceptLink, true);
+    return () => document.removeEventListener("click", interceptLink, true);
+  }, [inProgress]);
+
+  // Butonul Înapoi al browserului: la începutul testului adăugăm în istoric o intrare cu
+  // aceeași adresă. Înapoi consumă intrarea aceea în loc să părăsească pagina; o punem la
+  // loc și afișăm confirmarea.
+  useEffect(() => {
+    if (!inProgress) return;
+    if (!historyGuardRef.current) {
+      window.history.pushState(window.history.state, "", window.location.href);
+      historyGuardRef.current = true;
+    }
+    function interceptBack() {
+      if (leavingRef.current) return;
+      window.history.pushState(window.history.state, "", window.location.href);
+      setExitTo(BACK);
+    }
+    window.addEventListener("popstate", interceptBack);
+    return () => window.removeEventListener("popstate", interceptBack);
+  }, [inProgress]);
+
+  // Confirmarea apare jos, sub întrebare: o aducem în ecran, ca să se vadă după un click în meniu.
+  useEffect(() => {
+    if (exitTo !== null) {
+      confirmRef.current?.scrollIntoView({ block: "center" });
+    }
+  }, [exitTo]);
+
+  function leaveTest() {
+    if (exitTo === null) return;
+    leavingRef.current = true;
+    if (exitTo === BACK) {
+      // Sărim peste intrarea adăugată pentru test și ajungem la pagina de dinainte.
+      window.history.go(-2);
+    } else {
+      router.push(exitTo);
+    }
+  }
+
   // Pornește doar la click: fiecare pornire creează o încercare nouă, cu alte întrebări.
   async function start() {
     setError("");
@@ -51,7 +124,7 @@ export default function LevelTest({ levelId }: LevelTestProps) {
       setSession(next);
       setIndex(0);
       setResult(null);
-      setConfirmExit(false);
+      setExitTo(null);
     } catch {
       setError("Nu am putut porni testul. Încearcă din nou.");
     }
@@ -74,7 +147,7 @@ export default function LevelTest({ levelId }: LevelTestProps) {
   // QuestionCard afișează eroarea și lasă utilizatorul să trimită din nou.
   async function handleSubmit(current: TestSession, selected: number[]) {
     await saveTestAnswer(current.attemptId, current.questions[index].id, selected);
-    setConfirmExit(false);
+    setExitTo(null);
     if (index + 1 < current.questions.length) {
       setIndex(index + 1);
       return;
@@ -157,6 +230,36 @@ export default function LevelTest({ levelId }: LevelTestProps) {
 
   const total = session.questions.length;
 
+  // „Ieși din test” și confirmarea de ieșire. Apar și sub întrebare, și pe ecranul în care
+  // se calculează rezultatul, ca un click în meniu să nu rămână fără răspuns.
+  const exitControls = (
+    <div className="border-border mt-6 border-t pt-4">
+      {exitTo !== null ? (
+        <div ref={confirmRef} role="alert" className="flex flex-col gap-3">
+          <p className="font-semibold">Sigur vrei să ieși? Testul nu se salvează.</p>
+          <Button variant="secondary" className="w-full" onClick={() => setExitTo(null)}>
+            Rămân în test
+          </Button>
+          <button
+            type="button"
+            onClick={leaveTest}
+            className="border-wrong text-wrong hover:bg-wrong-soft inline-flex min-h-12 w-full items-center justify-center rounded-xl border px-5 py-2 font-semibold"
+          >
+            Ies din test
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setExitTo("/examen")}
+          className="text-muted hover:text-foreground min-h-11 text-sm font-semibold underline"
+        >
+          Ieși din test
+        </button>
+      )}
+    </div>
+  );
+
   // Toate răspunsurile sunt trimise; se calculează rezultatul (sau a eșuat calculul).
   if (index >= total) {
     return (
@@ -170,6 +273,7 @@ export default function LevelTest({ levelId }: LevelTestProps) {
             </Button>
           </>
         )}
+        {exitControls}
       </Card>
     );
   }
@@ -191,30 +295,7 @@ export default function LevelTest({ levelId }: LevelTestProps) {
         />
       </div>
 
-      <div className="border-border mt-6 border-t pt-4">
-        {confirmExit ? (
-          <div role="alert" className="flex flex-col gap-3">
-            <p className="font-semibold">Sigur vrei să ieși? Testul nu se salvează.</p>
-            <Button variant="secondary" className="w-full" onClick={() => setConfirmExit(false)}>
-              Rămân în test
-            </Button>
-            <Link
-              href="/examen"
-              className="border-wrong text-wrong hover:bg-wrong-soft inline-flex min-h-12 w-full items-center justify-center rounded-xl border px-5 py-2 font-semibold"
-            >
-              Ies din test
-            </Link>
-          </div>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setConfirmExit(true)}
-            className="text-muted hover:text-foreground min-h-11 text-sm font-semibold underline"
-          >
-            Ieși din test
-          </button>
-        )}
-      </div>
+      {exitControls}
     </Card>
   );
 }

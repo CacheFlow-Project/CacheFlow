@@ -6,10 +6,17 @@
   "lessons": [
     {
       "position": 1,
-      "title": "Bugetul personal",
-      "video_url": "https://example.com/video-de-completat",
-      "duration_sec": 0,
-      "description": "O introducere despre organizarea veniturilor și cheltuielilor personale."
+      "title": "Care e treaba cu bugetul personal?",
+      "video_url": "https://www.youtube-nocookie.com/embed/FtP-S4mmidQ",
+      "duration_sec": 91,
+      "description": "Cum îți împarți banii între economii, cheltuieli necesare și dorințe."
+    },
+    {
+      "position": 2,
+      "title": "Veniturile și cheltuielile personale",
+      "video_url": "https://www.youtube-nocookie.com/embed/H1LKrubNXWE",
+      "duration_sec": 334,
+      "description": "De unde vin banii, pe ce se duc și de ce cheltuielile nu trebuie să depășească veniturile."
     }
   ],
   "questions": [

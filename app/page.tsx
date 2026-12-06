@@ -2,7 +2,6 @@ import { Suspense, type ComponentType, type ReactNode, type SVGProps } from "rea
 import Link from "next/link";
 import { connection } from "next/server";
 import { getHomeSummary } from "@/backend/home";
-import { getStudyTree } from "@/backend/levels";
 import LoadingState from "@/components/LoadingState";
 import ProgressBar from "@/components/ProgressBar";
 import {
@@ -33,7 +32,7 @@ const STEPS: { key: keyof LevelSteps; title: string; href: string; hint: string 
 ];
 
 // Ecranul Acasă (#62): de aici alegi dacă înveți, dai un test sau îți faci bugetul.
-// Datele vin din getHomeSummary (#75) și getStudyTree (#78), din progresul salvat.
+// Toate datele vin dintr-o singură cerere, getHomeSummary (#75), care include și nivelurile (#78).
 export default function Home() {
   return (
     <main className="mx-auto w-full max-w-5xl px-4 py-8 sm:py-12">
@@ -48,10 +47,14 @@ export default function Home() {
 async function HomeContent() {
   // Progresul e diferit pentru fiecare utilizator, deci se citește la fiecare cerere.
   await connection();
-  const [summary, levels] = await Promise.all([getHomeSummary(), getStudyTree()]);
-
-  const { studiedCount, totalLevels, testsPassedCount, finalExamAvailable, finalExamPassed } =
-    summary;
+  const {
+    levels,
+    studiedCount,
+    totalLevels,
+    testsPassedCount,
+    finalExamAvailable,
+    finalExamPassed,
+  } = await getHomeSummary();
   const current = levels.find((level) => level.state === "open");
   const currentNumber = current ? levels.indexOf(current) + 1 : null;
   const nextStep = current ? STEPS.find((step) => !current.steps[step.key]) : undefined;

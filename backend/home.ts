@@ -1,6 +1,7 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
+import type { Level } from "@/lib/levels";
 import { getStudyTree } from "./levels";
 
 export type HomeSummary = {
@@ -17,6 +18,8 @@ export type HomeSummary = {
   finalExamPassed: boolean;
   /** Venitul lunii curente din „Bugetul meu", sau null dacă nu există încă. */
   monthlyIncome: number | null;
+  /** Toate nivelurile, cu starea și pașii lor (din getStudyTree), ca Acasă să nu le citească a doua oară. */
+  levels: Level[];
 };
 
 /**
@@ -81,5 +84,6 @@ export async function getHomeSummary(): Promise<HomeSummary> {
     finalExamAvailable,
     finalExamPassed,
     monthlyIncome: null,
+    levels,
   };
 }

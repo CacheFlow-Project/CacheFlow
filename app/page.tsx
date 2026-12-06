@@ -15,18 +15,23 @@ import type { LevelSteps } from "@/lib/levels";
 
 type Icon = ComponentType<SVGProps<SVGSVGElement>>;
 
-const STEPS: { key: keyof LevelSteps; title: string; href: string; hint: string }[] = [
-  { key: "lessons", title: "Lecții video", href: "/lectie", hint: "Urmează lecțiile video." },
+const STEPS: {
+  key: keyof LevelSteps;
+  title: string;
+  href: (levelId: number) => string;
+  hint: string;
+}[] = [
+  { key: "lessons", title: "Lecții video", href: () => "/lectie", hint: "Urmează lecțiile video." },
   {
     key: "practice",
     title: "Exersare",
-    href: "/chestionar",
+    href: (id) => `/nivel/${id}/exersare`,
     hint: "Ai văzut lecțiile. Urmează exersarea: răspunzi și vezi imediat explicația.",
   },
   {
     key: "tool",
     title: "Instrument",
-    href: "/instrumente",
+    href: (id) => `/nivel/${id}/instrument`,
     hint: "Ai terminat exersarea. Urmează instrumentul, unde aplici ce ai învățat.",
   },
 ];
@@ -112,7 +117,7 @@ async function HomeContent() {
             <h2 className="mt-1 text-3xl font-extrabold tracking-tight">{current.name}</h2>
             <p className="mt-3 max-w-prose">{nextStep.hint}</p>
             <Link
-              href={nextStep.href}
+              href={nextStep.href(current.id)}
               className="bg-primary text-primary-foreground hover:bg-primary/90 mt-6 inline-flex min-h-12 items-center gap-2 rounded-xl px-6 font-semibold transition-all active:scale-[0.98]"
             >
               Continuă: {nextStep.title.toLowerCase()}

@@ -6,10 +6,17 @@
   "lessons": [
     {
       "position": 1,
-      "title": "Economii și urgențe",
-      "video_url": "https://example.com/video-de-completat",
-      "duration_sec": 0,
-      "description": "De ce economisești, cum îți construiești un fond de urgență, unde îți ții banii, cum împarți chiria cu colegii și ce înseamnă cumpărăturile în rate."
+      "title": "Care e treaba cu economisirea?",
+      "video_url": "https://www.youtube-nocookie.com/embed/Ald3YHjFqSg",
+      "duration_sec": 150,
+      "description": "Cum pui bani deoparte pentru un lucru pe care ți-l dorești sau pentru o cheltuială neprevăzută."
+    },
+    {
+      "position": 2,
+      "title": "Fondul de urgență",
+      "video_url": "https://www.youtube-nocookie.com/embed/utt-E8MhxtM",
+      "duration_sec": 270,
+      "description": "Cât de mare ar trebui să fie fondul de urgență, de ce se măsoară în luni de cheltuieli esențiale și cum îl construiești."
     }
   ],
   "questions": [

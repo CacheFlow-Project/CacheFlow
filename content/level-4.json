@@ -6,10 +6,17 @@
   "lessons": [
     {
       "position": 1,
-      "title": "Investiții și dobândă",
-      "video_url": "https://example.com/video-de-completat",
-      "duration_sec": 0,
-      "description": "Dobânda simplă și compusă, inflația, costul creditelor și primele investiții."
+      "title": "Dobânda compusă",
+      "video_url": "https://www.youtube-nocookie.com/embed/3U1kHZ6Jrdg",
+      "duration_sec": 160,
+      "description": "Ce este dobânda compusă și de ce contează timpul când îți lași banii să crească."
+    },
+    {
+      "position": 2,
+      "title": "Dobânda reală: inflația mănâncă economiile",
+      "video_url": "https://www.youtube-nocookie.com/embed/rLJZgyehWys",
+      "duration_sec": 288,
+      "description": "Diferența dintre dobânda nominală și cea reală și cum calculezi randamentul după impozit și după inflație."
     }
   ],
   "questions": [

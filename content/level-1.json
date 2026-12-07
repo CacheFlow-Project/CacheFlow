@@ -74,10 +74,10 @@
     },
     {
       "id": "L1-Q07",
-      "text": "Salariul tău brut este 4.000 lei și nu ai deducere personală. Cât este impozitul pe venit?",
-      "options": ["260 lei", "400 lei", "300 lei"],
+      "text": "Salariul tău brut este 4.800 lei și nu ai deducere personală. Cât este impozitul pe venit?",
+      "options": ["312 lei", "480 lei", "360 lei"],
       "correct": [0],
-      "explanation": "Întâi se scad CAS (1.000 lei) și CASS (400 lei), iar baza rămasă este 2.600 lei. Impozitul este 10% din 2.600, adică 260 lei, nu 10% din brut (400 lei)."
+      "explanation": "Întâi se scad CAS (1.200 lei) și CASS (480 lei), iar baza rămasă este 3.120 lei. Impozitul este 10% din 3.120, adică 312 lei, nu 10% din brut (480 lei)."
     },
     {
       "id": "L1-Q08",

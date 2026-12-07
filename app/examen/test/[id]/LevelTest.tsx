@@ -97,6 +97,16 @@ export default function LevelTest({ levelId }: LevelTestProps) {
     return () => window.removeEventListener("popstate", interceptBack);
   }, [inProgress]);
 
+  // La rezultat, testul nu mai e în desfășurare: scoatem intrarea adăugată în istoric, ca un
+  // singur Înapoi să ducă la pagina de dinainte (#164, review). Ascultătorul de mai sus e deja
+  // scos când rulează efectul acesta, deci întoarcerea nu mai deschide confirmarea.
+  useEffect(() => {
+    if (result !== null && historyGuardRef.current) {
+      historyGuardRef.current = false;
+      window.history.back();
+    }
+  }, [result]);
+
   // Confirmarea apare jos, sub întrebare: o aducem în ecran, ca să se vadă după un click în meniu.
   useEffect(() => {
     if (exitTo !== null) {
@@ -111,7 +121,9 @@ export default function LevelTest({ levelId }: LevelTestProps) {
       // Sărim peste intrarea adăugată pentru test și ajungem la pagina de dinainte.
       window.history.go(-2);
     } else {
-      router.push(exitTo);
+      // replace, nu push: noua pagină ia locul intrării adăugate pentru test, ca Înapoi de pe
+      // ea să ducă la test, nu la o copie a lui.
+      router.replace(exitTo);
     }
   }
 

@@ -7,8 +7,8 @@ import FormField from "@/components/FormField";
 import {
   type CompoundFields,
   type CompoundInput,
-  DEFAULT_END_AGE,
   EARLY_START_AGE,
+  exceedsMaximum,
   futureValue,
   growthByAge,
   LATE_START_AGE,
@@ -22,11 +22,11 @@ function formatLei(value: number): string {
   return `${leiFormat.format(value)} lei`;
 }
 
-// Câmpurile fără valoare implicită în tichet rămân goale, ca să nu inventăm cifre.
+// Toate câmpurile pornesc goale (decizia PO din review-ul PR-ului #165).
 const INITIAL_VALUES: Record<CompoundFields, string> = {
   monthly: "",
   rate: "",
-  endAge: String(DEFAULT_END_AGE),
+  endAge: "",
 };
 
 // Instrumentul Nivelului 4 (#18): cât strângi dacă începi să economisești la 18 față de 30 de ani.
@@ -36,8 +36,26 @@ export default function CompoundInterest() {
   const [result, setResult] = useState<CompoundInput | null>(null);
 
   function update(field: CompoundFields, value: string) {
+    // Peste maxim nu lași valoarea să crească (ca la simulatorul de buget, #148): rămâne
+    // valoarea de dinainte și apare imediat mesajul cu limita.
+    if (exceedsMaximum(field, value)) {
+      const limitError = validateCompound({ ...values, [field]: value }).errors[field];
+      setErrors((previous) => ({ ...previous, [field]: limitError }));
+      return;
+    }
     setValues((previous) => ({ ...previous, [field]: value }));
     setErrors((previous) => ({ ...previous, [field]: undefined }));
+    // Rezultatul vechi nu mai corespunde datelor schimbate; apare din nou la „Calculează”.
+    setResult(null);
+  }
+
+  // Când ieși dintr-un câmp completat, îl verificăm imediat, fără să aștepți „Calculează”.
+  // Nu verificăm la fiecare tastă: „6” din „65” ar arăta o eroare înainte să termini de scris.
+  // Mesajul pentru un câmp gol apare doar la „Calculează”.
+  function check(field: CompoundFields) {
+    if (!values[field].trim()) return;
+    const fieldError = validateCompound(values).errors[field];
+    setErrors((previous) => ({ ...previous, [field]: fieldError }));
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -66,6 +84,7 @@ export default function CompoundInterest() {
             value={values.monthly}
             error={errors.monthly}
             onChange={(event) => update("monthly", event.target.value)}
+            onBlur={() => check("monthly")}
           />
           <div className="grid gap-4 sm:grid-cols-2">
             <FormField
@@ -78,6 +97,7 @@ export default function CompoundInterest() {
               value={values.rate}
               error={errors.rate}
               onChange={(event) => update("rate", event.target.value)}
+              onBlur={() => check("rate")}
             />
             <FormField
               id="varsta-final"
@@ -89,6 +109,7 @@ export default function CompoundInterest() {
               value={values.endAge}
               error={errors.endAge}
               onChange={(event) => update("endAge", event.target.value)}
+              onBlur={() => check("endAge")}
             />
           </div>
           <Button type="submit" className="w-full">
@@ -115,7 +136,7 @@ function CompoundResult({ input }: { input: CompoundInput }) {
         <h2 id="rezultat-dobanda" className="text-muted text-sm font-semibold">
           Diferența la {endAge} de ani
         </h2>
-        <p className="font-display mt-1 text-4xl font-extrabold tracking-tight">
+        <p className="font-display mt-1 text-4xl font-extrabold tracking-tight break-all">
           {formatLei(early - late)}
         </p>
         <p className="text-muted mt-2 text-sm">
@@ -126,12 +147,12 @@ function CompoundResult({ input }: { input: CompoundInput }) {
       <div className="grid gap-4 sm:grid-cols-2">
         <Card>
           <p className="text-correct text-sm font-semibold">Începi la {EARLY_START_AGE} ani</p>
-          <p className="mt-1 text-2xl font-bold">{formatLei(early)}</p>
+          <p className="mt-1 text-2xl font-bold break-all">{formatLei(early)}</p>
           <p className="text-muted mt-1 text-sm">Din buzunar: {formatLei(depositedEarly)}</p>
         </Card>
         <Card>
           <p className="text-sm font-semibold">Începi la {LATE_START_AGE} de ani</p>
-          <p className="mt-1 text-2xl font-bold">{formatLei(late)}</p>
+          <p className="mt-1 text-2xl font-bold break-all">{formatLei(late)}</p>
           <p className="text-muted mt-1 text-sm">Din buzunar: {formatLei(depositedLate)}</p>
         </Card>
       </div>

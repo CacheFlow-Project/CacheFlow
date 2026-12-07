@@ -4,8 +4,11 @@
 
 export const EARLY_START_AGE = 18;
 export const LATE_START_AGE = 30;
-/** Vârsta de final implicită (din tichet). */
-export const DEFAULT_END_AGE = 65;
+
+// Limitele de mai jos sunt decizia PO din review-ul PR-ului #165.
+/** Suma lunară, în lei: între 1 și 100.000, ca la simulatorul de buget (#148). */
+export const MIN_MONTHLY_LEI = 1;
+export const MAX_MONTHLY_LEI = 100_000;
 /** Limitele vârstei de final: după 30 de ani, ca ambele curbe să existe. */
 export const MIN_END_AGE = LATE_START_AGE + 1;
 export const MAX_END_AGE = 100;
@@ -52,6 +55,21 @@ export function growthByAge(monthly: number, annualRate: number, endAge: number)
 
 export type CompoundFields = "monthly" | "rate" | "endAge";
 
+const MAXIMUMS: Record<CompoundFields, number> = {
+  monthly: MAX_MONTHLY_LEI,
+  rate: MAX_RATE_PERCENT,
+  endAge: MAX_END_AGE,
+};
+
+/**
+ * Valoarea scrisă trece de maximul câmpului. Formularul o folosește ca să nu lase scrierea
+ * să continue peste limită, ca la simulatorul de buget (#148). Minimul nu se poate verifica
+ * așa: ca să scrii „65” treci prin „6”, deci minimul se verifică la ieșirea din câmp.
+ */
+export function exceedsMaximum(field: CompoundFields, text: string): boolean {
+  return Number(text.trim().replace(",", ".")) > MAXIMUMS[field];
+}
+
 export type CompoundInput = {
   monthly: number;
   /** Dobânda anuală ca fracție (5% → 0,05). */
@@ -62,11 +80,16 @@ export type CompoundInput = {
 // Cifre, opțional cu virgulă sau punct ca separator zecimal; minusul e acceptat aici
 // doar ca să putem spune clar că valorile negative nu sunt permise.
 const NUMBER_PATTERN = /^-?\d+([.,]\d+)?$/;
+// Suma de bani are cel mult 2 zecimale, ca la simulatorul de buget. Altfel „1.000” ar fi
+// citit ca 1 leu, nu ca o mie; cu regula asta e semnalat ca sumă invalidă.
+const MONEY_PATTERN = /^-?\d+([.,]\d{1,2})?$/;
 
-function parseNumber(text: string): number | null {
+function parseNumber(text: string, pattern = NUMBER_PATTERN): number | null {
   const value = text.trim();
-  if (!NUMBER_PATTERN.test(value)) return null;
-  return Number(value.replace(",", "."));
+  if (!pattern.test(value)) return null;
+  const number = Number(value.replace(",", "."));
+  // Un șir foarte lung de cifre devine Infinity; îl tratăm ca valoare invalidă.
+  return Number.isFinite(number) ? number : null;
 }
 
 /** Verifică valorile din formular; întoarce erorile pe câmpuri sau datele gata de calcul. */
@@ -76,13 +99,13 @@ export function validateCompound(values: Record<CompoundFields, string>): {
 } {
   const errors: Partial<Record<CompoundFields, string>> = {};
 
-  const monthly = parseNumber(values.monthly);
+  const monthly = parseNumber(values.monthly, MONEY_PATTERN);
   if (!values.monthly.trim()) {
     errors.monthly = "Scrie suma pe care o pui deoparte lunar.";
   } else if (monthly === null) {
     errors.monthly = "Scrie o sumă validă, de exemplu 200 sau 150,50.";
-  } else if (monthly <= 0) {
-    errors.monthly = "Suma trebuie să fie mai mare decât 0.";
+  } else if (monthly < MIN_MONTHLY_LEI || monthly > MAX_MONTHLY_LEI) {
+    errors.monthly = `Suma lunară trebuie să fie între ${MIN_MONTHLY_LEI} și ${MAX_MONTHLY_LEI.toLocaleString("ro-RO")} lei.`;
   }
 
   const rate = parseNumber(values.rate);

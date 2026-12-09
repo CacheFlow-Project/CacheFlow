@@ -29,8 +29,13 @@ const INITIAL_VALUES: Record<CompoundFields, string> = {
   endAge: "",
 };
 
+type CompoundInterestProps = {
+  /** Se apelează după un calcul reușit (pentru butonul „Am terminat” al nivelului, #19). */
+  onCalculate?: () => void;
+};
+
 // Instrumentul Nivelului 4 (#18): cât strângi dacă începi să economisești la 18 față de 30 de ani.
-export default function CompoundInterest() {
+export default function CompoundInterest({ onCalculate }: CompoundInterestProps) {
   const [values, setValues] = useState(INITIAL_VALUES);
   const [errors, setErrors] = useState<Partial<Record<CompoundFields, string>>>({});
   const [result, setResult] = useState<CompoundInput | null>(null);
@@ -63,12 +68,13 @@ export default function CompoundInterest() {
     const validation = validateCompound(values);
     setErrors(validation.errors);
     setResult(validation.input);
+    if (validation.input) onCalculate?.();
   }
 
   return (
     <div className="flex flex-col gap-6">
       <Card>
-        <h2 className="text-lg font-bold">Datele tale</h2>
+        <h3 className="text-lg font-bold">Datele tale</h3>
         <p className="text-muted mt-1 text-sm">
           Compară două persoane care pun deoparte aceeași sumă în fiecare lună: una începe la{" "}
           {EARLY_START_AGE} ani, cealaltă la {LATE_START_AGE}.
@@ -133,9 +139,9 @@ function CompoundResult({ input }: { input: CompoundInput }) {
   return (
     <section aria-labelledby="rezultat-dobanda" className="flex flex-col gap-4">
       <Card>
-        <h2 id="rezultat-dobanda" className="text-muted text-sm font-semibold">
+        <h3 id="rezultat-dobanda" className="text-muted text-sm font-semibold">
           Diferența la {endAge} de ani
-        </h2>
+        </h3>
         <p className="font-display mt-1 text-4xl font-extrabold tracking-tight break-all">
           {formatLei(early - late)}
         </p>

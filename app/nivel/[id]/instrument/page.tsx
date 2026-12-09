@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import BudgetSimulator from "@/app/instrumente/BudgetSimulator";
-import CompoundInterest from "@/app/instrumente/CompoundInterest";
+import InvestmentTools from "@/app/instrumente/InvestmentTools";
 import Card from "@/components/Card";
 import LoadingState from "@/components/LoadingState";
 import { LEVELS } from "@/lib/levels";
@@ -8,8 +8,8 @@ import OpenLevel from "../OpenLevel";
 
 type InstrumentPageProps = { params: Promise<{ id: string }> };
 
-// Simulatorul de buget (#15) e instrumentul Nivelului 1, iar dobânda compusă (#18) al
-// Nivelului 4. Celelalte vin în #16, #17 și #19.
+// Simulatorul de buget (#15) e instrumentul Nivelului 1, iar dobânda compusă (#18) și
+// simulatorul de inflație (#19) sunt ale Nivelului 4. Celelalte vin în #16 și #17.
 const BUDGET_LEVEL = 1;
 const INVESTMENT_LEVEL = 4;
 
@@ -40,12 +40,12 @@ export default function InstrumentPage({ params }: InstrumentPageProps) {
             if (level.id === INVESTMENT_LEVEL) {
               return (
                 <>
-                  <h1 className="mt-2 text-2xl font-bold">Dobânda compusă: 18 vs. 30 de ani</h1>
+                  <h1 className="mt-2 text-2xl font-bold">Dobânda și inflația</h1>
                   <p className="text-muted mt-2 text-sm">
-                    Compară cât strângi dacă începi să economisești la 18 ani față de 30 de ani.
+                    Folosește ambele instrumente, apoi marchează pasul ca terminat.
                   </p>
                   <div className="mt-6">
-                    <CompoundInterest />
+                    <InvestmentTools levelId={level.id} />
                   </div>
                 </>
               );

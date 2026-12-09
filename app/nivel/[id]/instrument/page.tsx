@@ -3,6 +3,7 @@ import BudgetSimulator from "@/app/instrumente/BudgetSimulator";
 import CompoundInterest from "@/app/instrumente/CompoundInterest";
 import Card from "@/components/Card";
 import LoadingState from "@/components/LoadingState";
+import WorkHoursCalculator from "@/app/instrumente/WorkHoursCalculator";
 import { LEVELS } from "@/lib/levels";
 import OpenLevel from "../OpenLevel";
 
@@ -12,6 +13,8 @@ type InstrumentPageProps = { params: Promise<{ id: string }> };
 // Nivelului 4. Celelalte vin în #16, #17 și #19.
 const BUDGET_LEVEL = 1;
 const INVESTMENT_LEVEL = 4;
+// Calculatorul „câte ore de muncă costă” (#17) e instrumentul Nivelului 3.
+const WORK_HOURS_LEVEL = 3;
 
 // Doar adresele cunoscute la build (bara de sus are nevoie de ele); starea vine de pe server.
 export function generateStaticParams() {
@@ -33,6 +36,19 @@ export default function InstrumentPage({ params }: InstrumentPageProps) {
                   </p>
                   <div className="mt-6">
                     <BudgetSimulator levelId={level.id} />
+                  </div>
+                </>
+              );
+            }
+            if (level.id === WORK_HOURS_LEVEL) {
+              return (
+                <>
+                  <h1 className="mt-2 text-2xl font-bold">Câte ore de muncă costă?</h1>
+                  <p className="text-muted mt-2 text-sm">
+                    Vezi câte ore și zile trebuie să muncești ca să-ți permiți un obiect.
+                  </p>
+                  <div className="mt-6">
+                    <WorkHoursCalculator levelId={level.id} />
                   </div>
                 </>
               );

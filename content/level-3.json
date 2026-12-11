@@ -6,10 +6,17 @@
   "lessons": [
     {
       "position": 1,
-      "title": "Taxe și salariu",
-      "video_url": "https://example.com/video-de-completat",
-      "duration_sec": 0,
-      "description": "Fluturașul de salariu, contractul de muncă, TVA-ul și câte ore de muncă costă un obiect."
+      "title": "Fluturașul de salariu: de la brut la net",
+      "video_url": "https://www.youtube-nocookie.com/embed/ERefTNn7jd4",
+      "duration_sec": 379,
+      "description": "Fluturașul luat rând cu rând: CAS, CASS, deducerea personală și impozitul, plus cât costă munca ta pentru angajator."
+    },
+    {
+      "position": 2,
+      "title": "Cum se calculează salariul net",
+      "video_url": "https://www.youtube-nocookie.com/embed/vb-BShQ7K2A",
+      "duration_sec": 155,
+      "description": "Un exemplu de calcul pas cu pas, de la salariul brut la salariul net."
     }
   ],
   "questions": [

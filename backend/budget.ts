@@ -349,27 +349,46 @@ export async function applyAllocations(
 
   const admin = createAdminClient();
 
-  // Toate categoriile din listă trebuie să facă parte din ACEST buget.
+  // Categoriile bugetului, cu toate coloanele NOT NULL (necesare la upsert).
   const { data: ownRows, error: ownError } = await admin
     .from("budget_categories")
-    .select("id")
+    .select("id, budget_id, name, group, position")
     .eq("budget_id", budgetId);
   if (ownError) {
     throw new Error(`Nu am putut verifica categoriile: ${ownError.message}`);
   }
-  const ownIds = new Set((ownRows ?? []).map((row) => row.id as string));
-  for (const item of list) {
-    if (!ownIds.has(item.categoryId)) {
+  const ownById = new Map((ownRows ?? []).map((row) => [row.id as string, row]));
+
+  // Dedup pe categoryId (ultima valoare câștigă) — altfel upsert-ul ar atinge
+  // același rând de două ori. Fiecare categorie trebuie să fie din ACEST buget.
+  const amountById = new Map(list.map((item) => [item.categoryId, item.amount]));
+  for (const categoryId of amountById.keys()) {
+    if (!ownById.has(categoryId)) {
       throw new Error("O categorie din listă nu aparține acestui buget.");
     }
   }
 
-  const now = new Date().toISOString();
-  for (const item of list) {
-    const { error } = await admin
-      .from("budget_categories")
-      .update({ allocated: item.amount, updated_at: now })
-      .eq("id", item.categoryId);
+  if (amountById.size > 0) {
+    const now = new Date().toISOString();
+    const rows = [...amountById.entries()].map(([categoryId, amount]) => {
+      const current = ownById.get(categoryId);
+      if (!current) {
+        throw new Error("O categorie din listă nu aparține acestui buget.");
+      }
+      return {
+        id: current.id,
+        budget_id: current.budget_id,
+        name: current.name,
+        group: current.group,
+        position: current.position,
+        allocated: amount,
+        updated_at: now,
+      };
+    });
+
+    // Un singur upsert = o singură instrucțiune/tranzacție: ori se aplică TOATE
+    // alocările, ori niciuna (fără stare parțială dacă un rând pică).
+    const { error } = await admin.from("budget_categories").upsert(rows, { onConflict: "id" });
     if (error) {
       throw new Error(`Nu am putut salva alocările: ${error.message}`);
     }

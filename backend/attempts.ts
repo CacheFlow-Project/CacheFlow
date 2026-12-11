@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isExactMatch } from "@/lib/questions";
+import { getExamOverview } from "./exam";
 
 type AttemptType = "practice" | "level_test" | "final_exam";
 type EndedReason = "completed" | "timeout" | "max_mistakes";
@@ -34,6 +35,28 @@ async function requireUserId(): Promise<string> {
  */
 export async function createAttempt(type: AttemptType, levelId?: number) {
   const userId = await requireUserId();
+
+  // Verificare de deblocare PE SERVER. `createAttempt` este Server Action apelabilă
+  // direct din browser, deci garda nu poate sta doar în `startLevelTest` / fluxul de
+  // examen: altfel un apel direct ar crea o încercare pe un nivel blocat, care apoi ar
+  // putea apărea „trecută" în Examen și pe Acasă. Regulile (story #63): testul unui
+  // nivel se deblochează după ce nivelul e studiat; examenul final, după ce toate
+  // testele de nivel sunt trecute. Sursa unică a acestor reguli este `getExamOverview`.
+  if (type === "level_test" || type === "final_exam") {
+    const { levelTests, finalExam } = await getExamOverview();
+    if (type === "level_test") {
+      const test = levelTests.find((item) => item.levelId === levelId);
+      if (!test) {
+        throw new Error("Nivelul nu există.");
+      }
+      if (test.state === "locked") {
+        throw new Error(test.lockedReason ?? "Testul acestui nivel este blocat.");
+      }
+    } else if (finalExam.state === "locked") {
+      throw new Error(finalExam.lockedReason ?? "Examenul final este blocat.");
+    }
+  }
+
   // Scrierile în tabelele de rezultate se fac doar de pe server (service_role),
   // ca userul să nu poată insera/modifica direct din browser. user_id vine din sesiune.
   const admin = createAdminClient();
@@ -137,8 +160,11 @@ export async function saveAnswer(attemptId: number, questionId: number, selected
 
   // 4. Dacă e greșit, îl adăugăm în „Întrebările mele greșite" fără duplicate
   //    pe o întrebare nerezolvată (indexul unic parțial e garda finală).
+  //    Citim cu `admin`: RLS pe `wrong_answers` ascunde răspunsurile greșite ale unui
+  //    test/examen neîncheiat (ca să nu se vadă corectitudinea înainte de final), deci
+  //    clientul de sesiune nu ar găsi rândul propriu în timpul testului.
   if (!isCorrect) {
-    const { data: existing } = await supabase
+    const { data: existing } = await admin
       .from("wrong_answers")
       .select("id")
       .eq("user_id", userId)
@@ -153,7 +179,11 @@ export async function saveAnswer(attemptId: number, questionId: number, selected
         question_id: questionId,
         given_answer: JSON.stringify(uniqueSelected),
       });
-      if (wrongError) {
+      // Verificarea de mai sus și insertul nu sunt atomice: la două răspunsuri trimise
+      // simultan la aceeași întrebare, ambele pot trece de `!existing` și al doilea insert
+      // lovește indexul unic parțial (user_id + question_id nerezolvat) → `23505`. Nu e o
+      // eroare reală — greșeala e deja în „Întrebările mele greșite", deci o ignorăm.
+      if (wrongError && wrongError.code !== "23505") {
         throw new Error(`Nu am putut salva greșeala: ${wrongError.message}`);
       }
     }
@@ -177,6 +207,7 @@ export async function saveAnswer(attemptId: number, questionId: number, selected
 export async function finishAttempt(attemptId: number, reason: EndedReason) {
   const userId = await requireUserId();
   const supabase = await createClient();
+  const admin = createAdminClient();
 
   // Citim încercarea cu clientul de sesiune — RLS garantează că e a userului.
   const { data: attempt, error: attemptError } = await supabase
@@ -192,7 +223,11 @@ export async function finishAttempt(attemptId: number, reason: EndedReason) {
     throw new Error("Încercarea este deja încheiată.");
   }
 
-  const { data: answers, error: answersError } = await supabase
+  // Răspunsurile se citesc cu `admin`: încercarea e încă neîncheiată, iar RLS nu mai
+  // expune `attempt_answers` (deci nici `is_correct`) înainte de `finished_at`. Scorul
+  // se calculează oricum doar pe server (AGENTS.md §7). Proprietarul e deja verificat
+  // mai sus prin citirea încercării cu clientul de sesiune.
+  const { data: answers, error: answersError } = await admin
     .from("attempt_answers")
     .select("question_id, is_correct")
     .eq("attempt_id", attemptId);
@@ -236,7 +271,6 @@ export async function finishAttempt(attemptId: number, reason: EndedReason) {
 
   // Scrierea scorului se face prin service_role (score/passed nu trebuie scrise din
   // browser). `user_id` explicit, fiindcă service_role ocolește RLS.
-  const admin = createAdminClient();
   const { error: updateError } = await admin
     .from("quiz_attempts")
     .update({

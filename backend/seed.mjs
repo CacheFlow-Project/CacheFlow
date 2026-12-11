@@ -39,16 +39,23 @@ async function readLevelFile(contentDir, fileName) {
   return data;
 }
 
-/** Verifică ce nu se vede dintr-un singur fișier: niveluri sau id-uri de întrebări repetate. */
+/** Verifică ce nu se vede dintr-un singur fișier: niveluri sau id-uri de lecții și întrebări repetate. */
 function checkAcrossFiles(levelFiles) {
   const levelFileByPosition = new Map();
   const fileByQuestionId = new Map();
+  const fileByLessonId = new Map();
   const errors = [];
 
   for (const { fileName, level } of levelFiles) {
     const other = levelFileByPosition.get(level.position);
     if (other) errors.push(`${fileName}: nivelul ${level.position} apare și în ${other}.`);
     levelFileByPosition.set(level.position, fileName);
+
+    for (const lesson of level.lessons) {
+      const otherFile = fileByLessonId.get(lesson.id);
+      if (otherFile) errors.push(`${fileName}: ${lesson.id} apare și în ${otherFile}.`);
+      fileByLessonId.set(lesson.id, fileName);
+    }
 
     for (const question of level.questions) {
       const otherFile = fileByQuestionId.get(question.id);
@@ -79,7 +86,20 @@ async function upsertLevel(level) {
 async function upsertLessons(levelId, level) {
   if (level.lessons.length === 0) return;
 
+  // Prima rulare după #150: rândurile vechi, fără external_id, își primesc id-ul după poziție,
+  // ca progresul din user_progress să rămână legat de aceeași lecție.
+  for (const lesson of level.lessons) {
+    const { error } = await supabase
+      .from("lessons")
+      .update({ external_id: lesson.id })
+      .eq("level_id", levelId)
+      .eq("position", lesson.position)
+      .is("external_id", null);
+    if (error) throw new Error(`Lecția ${lesson.id}: ${error.message}`);
+  }
+
   const rows = level.lessons.map((lesson) => ({
+    external_id: lesson.id,
     level_id: levelId,
     position: lesson.position,
     title: lesson.title,
@@ -88,9 +108,8 @@ async function upsertLessons(levelId, level) {
     duration_sec: lesson.duration_sec,
   }));
 
-  const { error } = await supabase
-    .from("lessons")
-    .upsert(rows, { onConflict: "level_id,position" });
+  // Potrivire după id-ul stabil, nu după poziție (#150).
+  const { error } = await supabase.from("lessons").upsert(rows, { onConflict: "external_id" });
   if (error) throw new Error(`Lecțiile nivelului ${level.position}: ${error.message}`);
 }
 
@@ -105,10 +124,43 @@ async function upsertQuestions(levelId, level) {
     options: question.options,
     correct_answers: question.correct,
     explanation: question.explanation,
+    // O întrebare care revine în JSON se dezarhivează.
+    archived_at: null,
   }));
 
   const { error } = await supabase.from("questions").upsert(rows, { onConflict: "external_id" });
   if (error) throw new Error(`Întrebările nivelului ${level.position}: ${error.message}`);
+}
+
+/**
+ * Arhivează întrebările nivelului care nu mai sunt în JSON (#150). Nu le șterge, ca istoricul
+ * răspunsurilor să rămână; view-ul questions_public nu le mai arată la exersare, test sau examen.
+ * Întoarce id-urile arhivate acum.
+ */
+async function archiveRemovedQuestions(levelId, level) {
+  const keep = new Set(level.questions.map((question) => question.id));
+
+  const { data, error } = await supabase
+    .from("questions")
+    .select("id, external_id")
+    .eq("level_id", levelId)
+    .is("archived_at", null);
+  if (error) throw new Error(`Întrebările nivelului ${level.position}: ${error.message}`);
+
+  const removed = data.filter((row) => !keep.has(row.external_id));
+  if (removed.length === 0) return [];
+
+  const { error: archiveError } = await supabase
+    .from("questions")
+    .update({ archived_at: new Date().toISOString() })
+    .in(
+      "id",
+      removed.map((row) => row.id),
+    );
+  if (archiveError) {
+    throw new Error(`Arhivarea întrebărilor nivelului ${level.position}: ${archiveError.message}`);
+  }
+  return removed.map((row) => row.external_id ?? `id ${row.id}`);
 }
 
 async function main() {
@@ -141,8 +193,10 @@ async function main() {
     const levelId = await upsertLevel(level);
     await upsertLessons(levelId, level);
     await upsertQuestions(levelId, level);
+    const archived = await archiveRemovedQuestions(levelId, level);
     report.push(
-      `Nivelul ${level.position} (${fileName}): ${level.lessons.length} lecții, ${level.questions.length} întrebări`,
+      `Nivelul ${level.position} (${fileName}): ${level.lessons.length} lecții, ${level.questions.length} întrebări` +
+        (archived.length > 0 ? `, arhivate acum: ${archived.join(", ")}` : ""),
     );
   }
 

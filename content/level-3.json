@@ -139,14 +139,14 @@
     },
     {
       "id": "L3-Q13",
-      "text": "Ce înseamnă o normă întreagă de lucru, conform Codului muncii?",
+      "text": "Ce înseamnă o normă întreagă de lucru pentru un adult, conform Codului muncii?",
       "options": [
         "6 ore pe zi, adică 30 de ore pe săptămână",
         "8 ore pe zi, adică 40 de ore pe săptămână",
         "10 ore pe zi, adică 50 de ore pe săptămână"
       ],
       "correct": [1],
-      "explanation": "Pentru salariații cu normă întreagă, durata normală a timpului de muncă este 8 ore pe zi și 40 de ore pe săptămână. La jumătate de normă lucrezi mai puține ore, iar salariul se calculează proporțional."
+      "explanation": "Pentru salariații cu normă întreagă, durata normală a timpului de muncă este 8 ore pe zi și 40 de ore pe săptămână. Pentru tinerii sub 18 ani, durata normală este de 6 ore pe zi și 30 de ore pe săptămână. La jumătate de normă lucrezi mai puține ore, iar salariul se calculează proporțional."
     },
     {
       "id": "L3-Q14",

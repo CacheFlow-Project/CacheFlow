@@ -91,6 +91,81 @@ Developerul leagă rezolvarea cu `Closes #nr` în PR. După merge, testerul refo
 
 ## Criterii pentru MVP 1
 
+
+## Verificare Securitate și Row Level Security (RLS)
+
+Acest ghid verifică faptul că utilizatorii au acces strict la propriile date și că răspunsurile corecte sau progresul nu pot fi citite sau manipulate din browser.
+
+### Pregătire (2 utilizatori de test)
+1. Creează sau folosește două conturi diferite în aplicație: **User A** și **User B**.
+2. Autentifică-te cu **User A**, parcurge o lecție și finalizează o sesiune de exersare (astfel încât să existe rânduri în `profiles`, `user_progress`, `level_progress`, `quiz_attempts`, `attempt_answers` și `wrong_answers`). Notează UUID-ul lui **User A** din Supabase (`Authentication > Users`).
+3. Deconectează-te și autentifică-te cu **User B**.
+4. Deschide **Developer Tools (`F12`) -> Console** în browser (în tab-ul aplicației).
+
+---
+
+### Test 1: Izolarea datelor între utilizatori (User B nu vede datele lui User A)
+
+Autentificat ca **User B**, rulează în consola browserului pentru a verifica citirea din toate tabelele protejate:
+
+```javascript
+const SUPABASE_URL = 'URL_PROIECT_SUPABASE';
+const ANON_KEY = 'CHEA_ANON_PUBLICA';
+const session = JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k => k.includes('auth-token'))));
+const token = session.access_token;
+
+const headers = {
+  'apikey': ANON_KEY,
+  'Authorization': `Bearer ${token}`,
+  'Content-Type': 'application/json'
+};
+
+const tables = ['profiles', 'user_progress', 'level_progress', 'quiz_attempts', 'attempt_answers', 'wrong_answers'];
+for (const table of tables) {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}?select=*`, { headers });
+  const data = await res.json();
+  console.log(`Tabel ${table}:`, data);
+}
+
+const UUID_USER_A = 'pune-uuid-user-a-aici';
+
+const resUpdateOther = await fetch(`${SUPABASE_URL}/rest/v1/profiles?id=eq.${UUID_USER_A}`, {
+  method: 'PATCH',
+  headers: { ...headers, 'Prefer': 'return=representation' },
+  body: JSON.stringify({ full_name: 'Hacked Name' })
+});
+console.log('Update profil User A:', await resUpdateOther.json());
+
+// 1. Încercare citire directă din tabela questions
+const resQuestions = await fetch(`${SUPABASE_URL}/rest/v1/questions?select=*`, { headers });
+console.log('Direct questions:', await resQuestions.json());
+
+// 2. Citire din view-ul public questions_public
+const resPublic = await fetch(`${SUPABASE_URL}/rest/v1/questions_public?select=*`, { headers });
+console.log('View questions_public:', await resPublic.json());
+
+// 1. Încercare INSERT în quiz_attempts
+const resInsertQuiz = await fetch(`${SUPABASE_URL}/rest/v1/quiz_attempts`, {
+  method: 'POST',
+  headers: { ...headers, 'Prefer': 'return=representation' },
+  body: JSON.stringify({
+    user_id: session.user.id,
+    type: 'final_exam',
+    score: 100,
+    total_questions: 10,
+    passed: true
+  })
+});
+console.log('Insert fals quiz_attempts (status):', resInsertQuiz.status, await resInsertQuiz.json());
+
+// 2. Încercare UPDATE pe level_progress
+const resUpdateProgress = await fetch(`${SUPABASE_URL}/rest/v1/level_progress?user_id=eq.${session.user.id}`, {
+  method: 'PATCH',
+  headers: { ...headers, 'Prefer': 'return=representation' },
+  body: JSON.stringify({ studied_at: new Date().toISOString() })
+});
+console.log('Update fals level_progress:', await resUpdateProgress.json());
+
 MVP 1 e gata de prezentare când:
 
 - toate cazurile de test obligatorii au trecut;

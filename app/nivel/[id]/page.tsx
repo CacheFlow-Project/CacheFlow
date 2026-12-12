@@ -28,7 +28,7 @@ const STEPS: {
     key: "lessons",
     title: "Lecții video",
     description: "Clipuri scurte despre tema nivelului.",
-    href: () => "/lectie",
+    href: (id) => `/nivel/${id}/lectii`,
     Icon: PlayIcon,
   },
   {
@@ -122,48 +122,29 @@ async function LevelContent({ params }: NivelPageProps) {
       <ol className="mt-6 flex flex-col gap-3">
         {STEPS.map(({ key, title, description, href, Icon }, index) => {
           const done = level.steps[key];
-          // Pașii se deschid în ordine: un pas e disponibil dacă cel dinainte e gata.
-          const unlocked = index === 0 || level.steps[STEPS[index - 1].key];
-          const iconStyle = done
-            ? "bg-correct-soft text-correct"
-            : unlocked
-              ? "bg-primary-soft text-primary"
-              : "bg-locked-soft text-locked";
-
-          const content = (
-            <span className="flex items-center gap-4">
-              <span
-                className={`flex size-12 shrink-0 items-center justify-center rounded-2xl ${iconStyle}`}
-              >
-                {done ? (
-                  <CheckIcon className="size-5" />
-                ) : unlocked ? (
-                  <Icon className="size-5" />
-                ) : (
-                  <LockIcon className="size-5" />
-                )}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="text-muted block text-xs font-semibold">Pasul {index + 1}</span>
-                <span className="block font-semibold">{title}</span>
-                <span className="text-muted block text-sm">{description}</span>
-              </span>
-              <span className="sr-only">{done ? "(gata)" : unlocked ? "" : "(blocat)"}</span>
-              {unlocked && <ArrowRightIcon className="text-muted size-4 shrink-0" />}
-            </span>
-          );
-
+          // Pașii unui nivel deschis sunt disponibili în orice ordine.
           return (
             <li key={key}>
-              {unlocked ? (
-                <Link href={href(level.id)} className="block rounded-2xl">
-                  <Card interactive>{content}</Card>
-                </Link>
-              ) : (
-                <Card aria-disabled="true" className="bg-locked-soft text-muted shadow-none">
-                  {content}
+              <Link href={href(level.id)} className="block rounded-2xl">
+                <Card interactive>
+                  <span className="flex items-center gap-4">
+                    <span
+                      className={`flex size-12 shrink-0 items-center justify-center rounded-2xl ${done ? "bg-correct-soft text-correct" : "bg-primary-soft text-primary"}`}
+                    >
+                      {done ? <CheckIcon className="size-5" /> : <Icon className="size-5" />}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="text-muted block text-xs font-semibold">
+                        Pasul {index + 1}
+                      </span>
+                      <span className="block font-semibold">{title}</span>
+                      <span className="text-muted block text-sm">{description}</span>
+                    </span>
+                    {done && <span className="sr-only">(gata)</span>}
+                    <ArrowRightIcon className="text-muted size-4 shrink-0" />
+                  </span>
                 </Card>
-              )}
+              </Link>
             </li>
           );
         })}

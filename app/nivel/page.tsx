@@ -8,7 +8,7 @@ import { getStudyTree } from "@/backend/levels";
 import { LEVEL_BADGE, type LevelSteps } from "@/lib/levels";
 
 const STEPS: { key: keyof LevelSteps; title: string; href: (levelId: number) => string }[] = [
-  { key: "lessons", title: "Lecții video", href: () => "/lectie" },
+  { key: "lessons", title: "Lecții video", href: (id) => `/nivel/${id}/lectii` },
   { key: "practice", title: "Exersare", href: (id) => `/nivel/${id}/exersare` },
   { key: "tool", title: "Instrument", href: (id) => `/nivel/${id}/instrument` },
 ];
@@ -109,24 +109,27 @@ async function StudyTree() {
                         const done = level.steps[step.key];
                         const isNext = step === nextStep;
                         return (
-                          <li
-                            key={step.key}
-                            className={`flex items-center gap-3 rounded-xl px-3 py-2.5 ${isNext ? "bg-tint" : ""}`}
-                          >
-                            <span
-                              aria-hidden="true"
-                              className={`flex size-6 shrink-0 items-center justify-center rounded-full ${done ? "bg-correct text-surface" : isNext ? "border-here border-2" : "border-border border-2"}`}
+                          <li key={step.key}>
+                            {/* Pașii nivelului sunt disponibili în orice ordine. */}
+                            <Link
+                              href={step.href(level.id)}
+                              className={`hover:bg-tint flex items-center gap-3 rounded-xl px-3 py-2.5 transition-colors ${isNext ? "bg-tint" : ""}`}
                             >
-                              {done && <CheckIcon className="size-3.5" />}
-                            </span>
-                            <span
-                              className={`flex-1 font-semibold ${!done && !isNext ? "text-muted" : ""}`}
-                            >
-                              {step.title}
-                            </span>
-                            <span className="text-muted text-xs">
-                              {done ? "Gata" : isNext ? "Urmează" : "După pasul anterior"}
-                            </span>
+                              <span
+                                aria-hidden="true"
+                                className={`flex size-6 shrink-0 items-center justify-center rounded-full ${done ? "bg-correct text-surface" : isNext ? "border-here border-2" : "border-border border-2"}`}
+                              >
+                                {done && <CheckIcon className="size-3.5" />}
+                              </span>
+                              <span className="flex-1 font-semibold">{step.title}</span>
+                              <span className="text-muted text-xs">
+                                {done ? "Gata" : isNext ? "Urmează" : "Disponibil"}
+                              </span>
+                              <ArrowRightIcon
+                                aria-hidden="true"
+                                className="text-muted size-4 shrink-0"
+                              />
+                            </Link>
                           </li>
                         );
                       })}

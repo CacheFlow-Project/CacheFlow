@@ -21,7 +21,12 @@ const STEPS: {
   href: (levelId: number) => string;
   hint: string;
 }[] = [
-  { key: "lessons", title: "Lecții video", href: () => "/lectie", hint: "Urmează lecțiile video." },
+  {
+    key: "lessons",
+    title: "Lecții video",
+    href: (id) => `/nivel/${id}/lectii`,
+    hint: "Urmează lecțiile video.",
+  },
   {
     key: "practice",
     title: "Exersare",

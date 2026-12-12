@@ -2,3 +2,4 @@
 node_modules
 package-lock.json
 .github/ISSUE_TEMPLATE/bug_report.yaml
+tests/.venv

@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Mediul Python al testelor (pachete instalate, nu codul nostru).
+    "tests/.venv/**",
   ]),
 ]);
 

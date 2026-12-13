@@ -78,6 +78,14 @@ export async function createAttempt(type: AttemptType, levelId?: number) {
 }
 
 /**
+ * Rezultatul lui `saveAnswer`. Tipul e scris explicit, ca ecranele să poată citi
+ * `correctAnswers` / `explanation` după ce verifică dacă există (la test/examen lipsesc).
+ */
+type SaveAnswerResult =
+  | { isCorrect: boolean; correctAnswers: number[]; explanation: string | null; saved?: undefined }
+  | { saved: true; isCorrect?: undefined; correctAnswers?: undefined; explanation?: undefined };
+
+/**
  * Salvează răspunsul la o întrebare dintr-o încercare și dacă e corect
  * (evaluat pe server).
  *
@@ -86,7 +94,11 @@ export async function createAttempt(type: AttemptType, levelId?: number) {
  * - La `level_test` / `final_exam` NU întoarce nimic despre corectitudine
  *   (feedbackul apare abia la `finishAttempt`).
  */
-export async function saveAnswer(attemptId: number, questionId: number, selected: number[]) {
+export async function saveAnswer(
+  attemptId: number,
+  questionId: number,
+  selected: number[],
+): Promise<SaveAnswerResult> {
   const userId = await requireUserId();
   const supabase = await createClient();
 
@@ -155,13 +167,21 @@ export async function saveAnswer(attemptId: number, questionId: number, selected
   });
 
   if (answerError?.code === "23505") {
-    return answerAlreadySaved(
+    const first = await answerAlreadySaved(
       attemptId,
       questionId,
+      userId,
       attempt.type as AttemptType,
       correct,
       question,
     );
+    // Obiect construit aici (nu întors direct), ca tipul rezultatului să rămână același
+    // ca la primul răspuns: ecranul de exersare citește `correctAnswers` și `explanation`.
+    return {
+      isCorrect: first.isCorrect,
+      correctAnswers: first.correctAnswers,
+      explanation: first.explanation,
+    };
   }
   if (answerError?.code === "P0001") {
     throw new Error("Încercarea este deja încheiată.");
@@ -170,19 +190,9 @@ export async function saveAnswer(attemptId: number, questionId: number, selected
     throw new Error(`Nu am putut salva răspunsul: ${answerError.message}`);
   }
 
-  // 4. Dacă e greșit, îl adăugăm în „Întrebările mele greșite". Fără verificare înainte:
-  //    indexul unic parțial (user_id + question_id nerezolvat) e garda, iar `23505`
-  //    înseamnă că greșeala e deja în listă (inclusiv la două răspunsuri simultane).
+  // 4. Dacă e greșit, îl adăugăm în „Întrebările mele greșite".
   if (!isCorrect) {
-    const { error: wrongError } = await admin.from("wrong_answers").insert({
-      user_id: userId,
-      attempt_id: attemptId,
-      question_id: questionId,
-      given_answer: JSON.stringify(uniqueSelected),
-    });
-    if (wrongError && wrongError.code !== "23505") {
-      throw new Error(`Nu am putut salva greșeala: ${wrongError.message}`);
-    }
+    await saveWrongAnswer(userId, attemptId, questionId, uniqueSelected);
   }
 
   // 5. Feedback doar la exersare.
@@ -197,31 +207,61 @@ export async function saveAnswer(attemptId: number, questionId: number, selected
 }
 
 /**
- * Răspunsul la această întrebare era deja salvat (#147). Nu se schimbă nimic.
+ * Adaugă o greșeală în „Întrebările mele greșite". Idempotent: indexul unic parțial
+ * (user_id + question_id nerezolvat) e garda, iar `23505` înseamnă că greșeala e deja
+ * în listă (inclusiv la două răspunsuri simultane sau la o retrimitere).
+ */
+async function saveWrongAnswer(
+  userId: string,
+  attemptId: number,
+  questionId: number,
+  selected: unknown,
+) {
+  const admin = createAdminClient();
+  const { error } = await admin.from("wrong_answers").insert({
+    user_id: userId,
+    attempt_id: attemptId,
+    question_id: questionId,
+    given_answer: JSON.stringify(selected),
+  });
+  if (error && error.code !== "23505") {
+    throw new Error(`Nu am putut salva greșeala: ${error.message}`);
+  }
+}
+
+/**
+ * Răspunsul la această întrebare era deja salvat (#147). Răspunsul nu se schimbă.
+ * - Dacă primul răspuns a fost greșit, ne asigurăm că greșeala e în listă: dacă la prima
+ *   trimitere salvarea greșelii a eșuat, retrimiterea o repară.
  * - La exersare întoarcem același feedback ca la primul răspuns (corectitudinea lui).
  * - La test / examen respingem cererea, fără să spunem ceva despre corectitudine.
  */
 async function answerAlreadySaved(
   attemptId: number,
   questionId: number,
+  userId: string,
   type: AttemptType,
   correct: number[],
   question: { explanation: unknown },
 ) {
-  if (type !== "practice") {
-    throw new Error("Ai răspuns deja la această întrebare.");
-  }
-
   const admin = createAdminClient();
   const { data: first, error } = await admin
     .from("attempt_answers")
-    .select("is_correct")
+    .select("is_correct, selected")
     .eq("attempt_id", attemptId)
     .eq("question_id", questionId)
     .single();
 
   if (error || !first) {
     throw new Error("Nu am putut citi răspunsul salvat.");
+  }
+
+  if (!first.is_correct) {
+    await saveWrongAnswer(userId, attemptId, questionId, first.selected);
+  }
+
+  if (type !== "practice") {
+    throw new Error("Ai răspuns deja la această întrebare.");
   }
   return {
     isCorrect: first.is_correct as boolean,
@@ -242,7 +282,7 @@ export async function finishAttempt(attemptId: number, reason: EndedReason) {
   // Citim încercarea cu clientul de sesiune — RLS garantează că e a userului.
   const { data: attempt, error: attemptError } = await supabase
     .from("quiz_attempts")
-    .select("id, type, finished_at, question_ids")
+    .select("id, type, finished_at")
     .eq("id", attemptId)
     .single();
 
@@ -253,78 +293,44 @@ export async function finishAttempt(attemptId: number, reason: EndedReason) {
     throw new Error("Încercarea este deja încheiată.");
   }
 
-  // 1. Încheiem întâi încercarea, atomic (#147): doar un apel trece de `finished_at is null`.
-  //    Din acest moment triggerul din baza de date respinge orice răspuns nou, iar un răspuns
-  //    salvat în paralel e fie deja scris (și numărat mai jos), fie respins.
-  const { data: closed, error: closeError } = await admin
-    .from("quiz_attempts")
-    .update({ finished_at: new Date().toISOString(), ended_reason: reason })
-    .eq("id", attemptId)
-    .eq("user_id", userId)
-    .is("finished_at", null)
-    .select("id");
-
-  if (closeError) {
-    throw new Error(`Nu am putut încheia încercarea: ${closeError.message}`);
-  }
-  if (!closed || closed.length === 0) {
-    throw new Error("Încercarea este deja încheiată.");
-  }
-
-  // 2. Răspunsurile se citesc cu `admin` (RLS nu expune `is_correct` în timpul testului).
-  //    Scorul se calculează doar pe server (AGENTS.md §7).
-  const { data: answers, error: answersError } = await admin
-    .from("attempt_answers")
-    .select("question_id, is_correct")
-    .eq("attempt_id", attemptId);
-
-  if (answersError) {
-    throw new Error(`Nu am putut calcula scorul: ${answersError.message}`);
-  }
-
-  // Testul de nivel / examenul TREBUIE să aibă setul fixat la pornire. Fără el, o încercare
-  // creată printr-un apel direct `createAttempt("level_test")` (care ocolește `startLevelTest`)
-  // nu poate fi încheiată — altfel userul ar trece testul răspunzând la întrebări știute.
-  const servedIds = (attempt.question_ids as number[] | null) ?? null;
-  if (attempt.type === "level_test" || attempt.type === "final_exam") {
-    if (!servedIds || servedIds.length === 0) {
-      throw new Error("Testul nu poate fi încheiat fără set de întrebări.");
-    }
-  }
-
-  // La test/examen numărăm DOAR răspunsurile la cele servite (`question_ids`), ca scorul să
-  // nu poată fi umflat cu răspunsuri la alte întrebări ale nivelului (ex. un 12/10).
-  const counted =
-    servedIds && servedIds.length > 0
-      ? answers.filter((a) => servedIds.includes(a.question_id as number))
-      : answers;
-
-  const score = counted.filter((a) => a.is_correct).length;
-
-  // Totalul este dimensiunea testului (nu doar câte întrebări s-a răspuns),
+  // Totalul la test/examen e dimensiunea testului (nu doar câte întrebări s-a răspuns),
   // ca scorul să nu poată fi trecut răspunzând la o singură întrebare.
-  let total: number;
-  let passed: boolean | null;
+  let testTotal: number | null = null;
+  let passMin: number | null = null;
   if (attempt.type === "level_test" || attempt.type === "final_exam") {
     const testType: "level_test" | "final_exam" = attempt.type;
-    total = TEST_QUESTION_COUNT[testType];
-    passed = reason === "completed" && score >= Math.ceil(PASS_RATIO * total);
-  } else {
-    // Exersarea nu are prag de promovare.
-    total = answers.length;
-    passed = null;
+    testTotal = TEST_QUESTION_COUNT[testType];
+    passMin = Math.ceil(PASS_RATIO * testTotal);
   }
 
-  // 3. Scrierea scorului se face prin service_role (score/passed nu trebuie scrise din browser).
-  const { error: updateError } = await admin
-    .from("quiz_attempts")
-    .update({ score, total_questions: total, passed })
-    .eq("id", attemptId)
-    .eq("user_id", userId);
+  // Încheierea, numărarea răspunsurilor (doar cele din setul servit, la test/examen) și
+  // salvarea scorului se fac într-o singură tranzacție (funcția SQL `finish_attempt`, #147).
+  // Dacă ceva eșuează, încercarea rămâne neîncheiată și finalizarea se poate relua.
+  const { data, error } = await admin
+    .rpc("finish_attempt", {
+      p_attempt_id: attemptId,
+      p_user_id: userId,
+      p_reason: reason,
+      p_test_total: testTotal,
+      p_pass_min: passMin,
+    })
+    .single();
 
-  if (updateError) {
-    throw new Error(`Nu am putut salva scorul: ${updateError.message}`);
+  if (error?.code === "P0001") {
+    throw new Error(error.message);
+  }
+  if (error || !data) {
+    throw new Error(`Nu am putut încheia încercarea: ${error?.message ?? "fără rezultat"}`);
   }
 
-  return { score, total, passed };
+  const result = data as {
+    attempt_score: number;
+    attempt_total: number;
+    attempt_passed: boolean | null;
+  };
+  return {
+    score: result.attempt_score,
+    total: result.attempt_total,
+    passed: result.attempt_passed,
+  };
 }

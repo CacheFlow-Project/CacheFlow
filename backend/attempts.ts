@@ -70,7 +70,7 @@ export async function saveAnswer(attemptId: number, questionId: number, selected
   // 1. Încercarea trebuie să fie a userului (RLS) și NEîncheiată.
   const { data: attempt, error: attemptError } = await supabase
     .from("quiz_attempts")
-    .select("id, type, level_id, finished_at")
+    .select("id, type, level_id, finished_at, question_ids")
     .eq("id", attemptId)
     .single();
 
@@ -97,6 +97,21 @@ export async function saveAnswer(attemptId: number, questionId: number, selected
   // (level_id null) acoperă toate nivelurile, deci acolo orice întrebare e validă.
   if (attempt.level_id != null && question.level_id !== attempt.level_id) {
     throw new Error("Întrebarea nu face parte din această încercare.");
+  }
+
+  // La test de nivel / examen răspunsul trebuie să facă parte din setul fixat la pornire
+  // (`question_ids`). Garda stă AICI, în funcția comună, fiindcă `saveAnswer` e Server
+  // Action apelabilă direct din browser: altfel un apel direct `createAttempt("level_test")`
+  // ar lăsa încercarea fără set, iar userul ar putea răspunde la întrebări știute de la
+  // exersare și trece testul. Deci: fără set => eroare; răspuns în afara setului => eroare.
+  const servedIds = (attempt.question_ids as number[] | null) ?? null;
+  if (attempt.type === "level_test" || attempt.type === "final_exam") {
+    if (!servedIds || servedIds.length === 0) {
+      throw new Error("Testul nu are set de întrebări. Pornește testul din nou.");
+    }
+    if (!servedIds.includes(questionId)) {
+      throw new Error("Întrebarea nu face parte din acest test.");
+    }
   }
 
   const correct = (question.correct_answers as number[]) ?? [];
@@ -166,7 +181,7 @@ export async function finishAttempt(attemptId: number, reason: EndedReason) {
   // Citim încercarea cu clientul de sesiune — RLS garantează că e a userului.
   const { data: attempt, error: attemptError } = await supabase
     .from("quiz_attempts")
-    .select("id, type, finished_at")
+    .select("id, type, finished_at, question_ids")
     .eq("id", attemptId)
     .single();
 
@@ -179,14 +194,31 @@ export async function finishAttempt(attemptId: number, reason: EndedReason) {
 
   const { data: answers, error: answersError } = await supabase
     .from("attempt_answers")
-    .select("is_correct")
+    .select("question_id, is_correct")
     .eq("attempt_id", attemptId);
 
   if (answersError) {
     throw new Error(`Nu am putut calcula scorul: ${answersError.message}`);
   }
 
-  const score = answers.filter((a) => a.is_correct).length;
+  // Testul de nivel / examenul TREBUIE să aibă setul fixat la pornire. Fără el, o încercare
+  // creată printr-un apel direct `createAttempt("level_test")` (care ocolește `startLevelTest`)
+  // nu poate fi încheiată — altfel userul ar trece testul răspunzând la întrebări știute.
+  const servedIds = (attempt.question_ids as number[] | null) ?? null;
+  if (attempt.type === "level_test" || attempt.type === "final_exam") {
+    if (!servedIds || servedIds.length === 0) {
+      throw new Error("Testul nu poate fi încheiat fără set de întrebări.");
+    }
+  }
+
+  // La test/examen numărăm DOAR răspunsurile la cele servite (`question_ids`), ca scorul să
+  // nu poată fi umflat cu răspunsuri la alte întrebări ale nivelului (ex. un 12/10).
+  const counted =
+    servedIds && servedIds.length > 0
+      ? answers.filter((a) => servedIds.includes(a.question_id as number))
+      : answers;
+
+  const score = counted.filter((a) => a.is_correct).length;
 
   // Totalul este dimensiunea testului (nu doar câte întrebări s-a răspuns),
   // ca scorul să nu poată fi trecut răspunzând la o singură întrebare.

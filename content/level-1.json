@@ -7,10 +7,17 @@
     {
       "id": "L1-L01",
       "position": 1,
-      "title": "Bugetul personal",
-      "video_url": "https://example.com/video-de-completat",
-      "duration_sec": 0,
-      "description": "O introducere despre organizarea veniturilor și cheltuielilor personale."
+      "title": "Care e treaba cu bugetul personal?",
+      "video_url": "https://www.youtube-nocookie.com/embed/FtP-S4mmidQ",
+      "duration_sec": 91,
+      "description": "Cum îți împarți banii între economii, cheltuieli necesare și dorințe."
+    },
+    {
+      "position": 2,
+      "title": "Veniturile și cheltuielile personale",
+      "video_url": "https://www.youtube-nocookie.com/embed/H1LKrubNXWE",
+      "duration_sec": 334,
+      "description": "De unde vin banii, pe ce se duc și de ce cheltuielile nu trebuie să depășească veniturile."
     }
   ],
   "questions": [
@@ -75,10 +82,10 @@
     },
     {
       "id": "L1-Q07",
-      "text": "Salariul tău brut este 4.000 lei și nu ai deducere personală. Cât este impozitul pe venit?",
-      "options": ["260 lei", "400 lei", "300 lei"],
+      "text": "Salariul tău brut este 4.800 lei și nu ai deducere personală. Cât este impozitul pe venit?",
+      "options": ["312 lei", "480 lei", "360 lei"],
       "correct": [0],
-      "explanation": "Întâi se scad CAS (1.000 lei) și CASS (400 lei), iar baza rămasă este 2.600 lei. Impozitul este 10% din 2.600, adică 260 lei, nu 10% din brut (400 lei)."
+      "explanation": "Întâi se scad CAS (1.200 lei) și CASS (480 lei), iar baza rămasă este 3.120 lei. Impozitul este 10% din 3.120, adică 312 lei, nu 10% din brut (480 lei)."
     },
     {
       "id": "L1-Q08",

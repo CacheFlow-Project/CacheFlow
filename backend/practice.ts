@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAttempt, saveAnswer, finishAttempt } from "./attempts";
 import { markPracticeDone } from "./level-progress";
+import { getStudyTree } from "./levels";
 
 const PRACTICE_QUESTION_COUNT = 10;
 
@@ -21,6 +22,17 @@ function pickRandom<T>(items: T[], count: number): T[] {
  * 10 întrebări aleatorii din `questions_public` (fără răspunsurile corecte).
  */
 export async function startPractice(levelId: number) {
+  // Nivelul nu trebuie să fie blocat — verificat pe server ÎNAINTE de a crea
+  // încercarea, ca un nivel blocat să nu lase în urmă o încercare goală (#122).
+  const levels = await getStudyTree();
+  const level = levels.find((item) => item.id === levelId);
+  if (!level) {
+    throw new Error("Nivelul nu există.");
+  }
+  if (level.state === "locked") {
+    throw new Error("Nivelul este blocat. Termină întâi nivelul anterior.");
+  }
+
   const { id: attemptId } = await createAttempt("practice", levelId);
 
   const supabase = await createClient();

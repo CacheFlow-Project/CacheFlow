@@ -1,23 +1,27 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-
-// Rutele publice (fără sesiune). Se aliniază cu ecranele din #53.
-export const PUBLIC_ROUTES = ["/login", "/inregistrare"];
+import { isPublicRoute } from "@/lib/public-routes";
 
 /**
  * Proxy (fostul middleware, redenumit în Next.js 16). Reîmprospătează sesiunea
  * Supabase la fiecare request, ca utilizatorul să rămână logat după redeschiderea
  * aplicației.
  *
- * Protecția rutelor (redirect la /login) este pregătită mai jos, dar DEZACTIVATĂ
- * până când există pagina de login din #53 — altfel toate rutele ar da 404.
+ * Protecția rutelor (#53): fără sesiune, orice ecran în afară de PUBLIC_ROUTES
+ * trimite la /start.
  */
 export async function proxy(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const isPublic = isPublicRoute(request.nextUrl.pathname);
 
-  // Fără Supabase configurat, aplicația pornește normal (dev fără `.env.local`).
   if (!url || !anonKey) {
+    // În producție nu lăsăm ecranele protejate deschise când lipsește configurarea
+    // Supabase: fără ea nu putem verifica sesiunea.
+    if (process.env.NODE_ENV === "production" && !isPublic) {
+      return redirectTo(request, NextResponse.next({ request }), "/start");
+    }
+    // În dezvoltare aplicația pornește și fără `.env.local`.
     return NextResponse.next({ request });
   }
 
@@ -39,18 +43,40 @@ export async function proxy(request: NextRequest) {
   });
 
   // IMPORTANT: nu pune cod între crearea clientului și getUser() (reîmprospătarea sesiunii).
-  await supabase.auth.getUser();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
 
-  // --- Protecția rutelor (se activează odată cu #53) ---
-  // const path = request.nextUrl.pathname;
-  // const isPublic = PUBLIC_ROUTES.some((r) => path === r || path.startsWith(`${r}/`));
-  // if (!user && !isPublic) {
-  //   const redirectUrl = request.nextUrl.clone();
-  //   redirectUrl.pathname = "/login";
-  //   return NextResponse.redirect(redirectUrl);
-  // }
+  // Apelurile de Server Actions (header-ul Next-Action) nu se redirecționează: un redirect
+  // aici ar strica răspunsul așteptat de formular. Funcțiile din backend/ verifică
+  // singure sesiunea.
+  if (request.headers.has("next-action")) {
+    return response;
+  }
+
+  // Fără sesiune, ecranele protejate trimit la ecranul de start (Am cont / Sunt nou).
+  if (!user && !isPublic) {
+    return redirectTo(request, response, "/start");
+  }
+
+  // Cine e deja logat nu mai are ce căuta pe start / login / înregistrare.
+  if (user && isPublic) {
+    return redirectTo(request, response, "/");
+  }
 
   return response;
+}
+
+/**
+ * Redirecționează păstrând cookie-urile de sesiune pe care getUser() tocmai le-a
+ * reîmprospătat. Fără ele, un utilizator cu tokenul expirat ar fi delogat aleatoriu.
+ */
+function redirectTo(request: NextRequest, response: NextResponse, pathname: string) {
+  const redirectUrl = request.nextUrl.clone();
+  redirectUrl.pathname = pathname;
+  const redirect = NextResponse.redirect(redirectUrl);
+  response.cookies.getAll().forEach((cookie) => redirect.cookies.set(cookie));
+  return redirect;
 }
 
 export const config = {

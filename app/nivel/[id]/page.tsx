@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import type { ComponentType, SVGProps } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { connection } from "next/server";
 import BackLink from "@/components/BackLink";
 import Card from "@/components/Card";
 import StatusBadge from "@/components/StatusBadge";
@@ -13,45 +14,47 @@ import {
   PlayIcon,
   TargetIcon,
 } from "@/components/icons";
-import { LEVEL_BADGE, LEVELS, type LevelSteps, getLevel } from "@/lib/levels";
+import { getStudyTree } from "@/backend/levels";
+import { LEVEL_BADGE, LEVELS, type LevelSteps } from "@/lib/levels";
 
 const STEPS: {
   key: keyof LevelSteps;
   title: string;
   description: string;
-  href: string;
+  href: (levelId: number) => string;
   Icon: ComponentType<SVGProps<SVGSVGElement>>;
 }[] = [
   {
     key: "lessons",
     title: "Lecții video",
     description: "Clipuri scurte despre tema nivelului.",
-    href: "/lectie",
+    href: (id) => `/nivel/${id}/lectii`,
     Icon: PlayIcon,
   },
   {
     key: "practice",
     title: "Exersare",
     description: "Întrebări cu explicație după fiecare răspuns.",
-    href: "/chestionar",
+    href: (id) => `/nivel/${id}/exersare`,
     Icon: TargetIcon,
   },
   {
     key: "tool",
     title: "Instrument",
     description: "Aplici ce ai învățat într-un simulator.",
-    href: "/instrumente",
+    href: (id) => `/nivel/${id}/instrument`,
     Icon: CalculatorIcon,
   },
 ];
 
 type NivelPageProps = { params: Promise<{ id: string }> };
 
+// Doar adresele cunoscute la build (bara de sus are nevoie de ele); starea vine de pe server.
 export function generateStaticParams() {
   return LEVELS.map((level) => ({ id: String(level.id) }));
 }
 
-// Pagina se afișează imediat; doar partea care citește numărul nivelului din URL
+// Pagina se afișează imediat; doar partea care citește nivelul și progresul
 // stă în <Suspense>, cum recomandă Next.js 16 pentru navigare instantanee.
 export default function NivelPage({ params }: NivelPageProps) {
   return (
@@ -68,7 +71,9 @@ export default function NivelPage({ params }: NivelPageProps) {
 
 async function LevelContent({ params }: NivelPageProps) {
   const { id } = await params;
-  const level = getLevel(Number(id));
+  // Clientul Supabase citește ceasul (expirarea sesiunii), deci randăm doar la cerere.
+  await connection();
+  const level = (await getStudyTree()).find((item) => item.id === Number(id));
   if (!level) notFound();
 
   if (level.state === "locked") {
@@ -117,48 +122,29 @@ async function LevelContent({ params }: NivelPageProps) {
       <ol className="mt-6 flex flex-col gap-3">
         {STEPS.map(({ key, title, description, href, Icon }, index) => {
           const done = level.steps[key];
-          // Pașii se deschid în ordine: un pas e disponibil dacă cel dinainte e gata.
-          const unlocked = index === 0 || level.steps[STEPS[index - 1].key];
-          const iconStyle = done
-            ? "bg-correct-soft text-correct"
-            : unlocked
-              ? "bg-primary-soft text-primary"
-              : "bg-locked-soft text-locked";
-
-          const content = (
-            <span className="flex items-center gap-4">
-              <span
-                className={`flex size-12 shrink-0 items-center justify-center rounded-2xl ${iconStyle}`}
-              >
-                {done ? (
-                  <CheckIcon className="size-5" />
-                ) : unlocked ? (
-                  <Icon className="size-5" />
-                ) : (
-                  <LockIcon className="size-5" />
-                )}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="text-muted block text-xs font-semibold">Pasul {index + 1}</span>
-                <span className="block font-semibold">{title}</span>
-                <span className="text-muted block text-sm">{description}</span>
-              </span>
-              <span className="sr-only">{done ? "(gata)" : unlocked ? "" : "(blocat)"}</span>
-              {unlocked && <ArrowRightIcon className="text-muted size-4 shrink-0" />}
-            </span>
-          );
-
+          // Pașii unui nivel deschis sunt disponibili în orice ordine.
           return (
             <li key={key}>
-              {unlocked ? (
-                <Link href={href} className="block rounded-2xl">
-                  <Card interactive>{content}</Card>
-                </Link>
-              ) : (
-                <Card aria-disabled="true" className="bg-locked-soft text-muted shadow-none">
-                  {content}
+              <Link href={href(level.id)} className="block rounded-2xl">
+                <Card interactive>
+                  <span className="flex items-center gap-4">
+                    <span
+                      className={`flex size-12 shrink-0 items-center justify-center rounded-2xl ${done ? "bg-correct-soft text-correct" : "bg-primary-soft text-primary"}`}
+                    >
+                      {done ? <CheckIcon className="size-5" /> : <Icon className="size-5" />}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="text-muted block text-xs font-semibold">
+                        Pasul {index + 1}
+                      </span>
+                      <span className="block font-semibold">{title}</span>
+                      <span className="text-muted block text-sm">{description}</span>
+                    </span>
+                    {done && <span className="sr-only">(gata)</span>}
+                    <ArrowRightIcon className="text-muted size-4 shrink-0" />
+                  </span>
                 </Card>
-              )}
+              </Link>
             </li>
           );
         })}

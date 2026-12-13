@@ -3,11 +3,11 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
-  DEFAULT_BUDGET_CATEGORIES,
   isValidMonth,
   isValidGroup,
   monthToFirstDay,
   summarizeAllocations,
+  MAX_BUDGET_AMOUNT,
   type BudgetGroup,
 } from "@/lib/budget-month";
 
@@ -48,6 +48,18 @@ function requireMonth(month: string): void {
   }
 }
 
+/** Validează o sumă de bani: finită, ≥ 0 și sub limita coloanei NUMERIC(12, 2). */
+function requireAmount(value: number, kind: "venit" | "suma"): void {
+  if (!Number.isFinite(value) || value < 0) {
+    throw new Error(
+      kind === "venit" ? "Venitul nu poate fi negativ." : "Suma nu poate fi negativă.",
+    );
+  }
+  if (value > MAX_BUDGET_AMOUNT) {
+    throw new Error(kind === "venit" ? "Venitul este prea mare." : "Suma este prea mare.");
+  }
+}
+
 /** Id-ul bugetului propriu pentru luna dată, sau null dacă nu există. Citire pe server. */
 async function getOwnedBudgetId(userId: string, month: string): Promise<string | null> {
   const admin = createAdminClient();
@@ -61,7 +73,7 @@ async function getOwnedBudgetId(userId: string, month: string): Promise<string |
   if (error) {
     throw new Error(`Nu am putut verifica bugetul: ${error.message}`);
   }
-  return (data?.id as string | undefined) ?? null;
+  return data ? String(data.id) : null;
 }
 
 /**
@@ -102,7 +114,7 @@ async function requireOwnedCategory(
   }
 
   // `month` vine ca dată (prima zi a lunii); API-ul lucrează cu „AAAA-LL".
-  return { budgetId: category.budget_id as string, month: String(budget.month).slice(0, 7) };
+  return { budgetId: String(category.budget_id), month: String(budget.month).slice(0, 7) };
 }
 
 /**
@@ -147,7 +159,7 @@ export async function getBudget(month: string): Promise<Budget> {
   }
 
   const categories: BudgetCategory[] = (categoryRows ?? []).map((row) => ({
-    id: row.id as string,
+    id: String(row.id),
     name: row.name as string,
     group: row.group as BudgetGroup,
     allocated: Number(row.allocated),
@@ -164,25 +176,24 @@ export async function getBudget(month: string): Promise<Budget> {
 }
 
 /**
- * Salvează venitul lunii. La prima salvare creează bugetul împreună cu categoriile
- * implicite; la salvările următoare actualizează doar venitul. Scriere prin service_role.
+ * Salvează venitul lunii. Creează bugetul dacă nu există și se asigură că are
+ * categoriile implicite (prin `seed_default_budget_categories`, idempotentă — acoperă
+ * și cazul în care bugetul exista fără categorii). Scriere prin service_role.
  */
 export async function saveIncome(month: string, income: number): Promise<Budget> {
   requireMonth(month);
-  if (!Number.isFinite(income) || income < 0) {
-    throw new Error("Venitul nu poate fi negativ.");
-  }
+  requireAmount(income, "venit");
   const userId = await requireUserId();
   const admin = createAdminClient();
   const now = new Date().toISOString();
 
-  const existingId = await getOwnedBudgetId(userId, month);
+  let budgetId = await getOwnedBudgetId(userId, month);
 
-  if (existingId) {
+  if (budgetId) {
     const { error } = await admin
       .from("budgets")
       .update({ income, updated_at: now })
-      .eq("id", existingId);
+      .eq("id", budgetId);
     if (error) {
       throw new Error(`Nu am putut salva venitul: ${error.message}`);
     }
@@ -192,22 +203,40 @@ export async function saveIncome(month: string, income: number): Promise<Budget>
       .insert({ user_id: userId, month: monthToFirstDay(month), income })
       .select("id")
       .single();
-    if (error || !created) {
-      throw new Error(`Nu am putut crea bugetul: ${error?.message ?? "necunoscut"}`);
-    }
 
-    const { error: categoriesError } = await admin.from("budget_categories").insert(
-      DEFAULT_BUDGET_CATEGORIES.map((category, index) => ({
-        budget_id: created.id as string,
-        name: category.name,
-        group: category.group,
-        allocated: 0,
-        position: index,
-      })),
-    );
-    if (categoriesError) {
-      throw new Error(`Nu am putut crea categoriile implicite: ${categoriesError.message}`);
+    if (error) {
+      // 23505 = dublu-click / cursă pe (user_id, month): bugetul s-a creat între timp,
+      // deci îl recitim și actualizăm venitul, în loc să arătăm eroarea brută.
+      if (error.code === "23505") {
+        budgetId = await getOwnedBudgetId(userId, month);
+        if (budgetId) {
+          const { error: updateError } = await admin
+            .from("budgets")
+            .update({ income, updated_at: now })
+            .eq("id", budgetId);
+          if (updateError) {
+            throw new Error(`Nu am putut salva venitul: ${updateError.message}`);
+          }
+        }
+      } else {
+        throw new Error(`Nu am putut crea bugetul: ${error.message}`);
+      }
+    } else {
+      budgetId = String(created.id);
     }
+  }
+
+  if (!budgetId) {
+    throw new Error("Nu am putut salva bugetul. Încearcă din nou.");
+  }
+
+  // Categoriile implicite. Funcția e idempotentă (nu face nimic dacă deja există),
+  // deci repară și un buget rămas fără categorii la o salvare anterioară eșuată.
+  const { error: seedError } = await admin.rpc("seed_default_budget_categories", {
+    p_budget_id: budgetId,
+  });
+  if (seedError) {
+    throw new Error(`Nu am putut crea categoriile implicite: ${seedError.message}`);
   }
 
   return getBudget(month);
@@ -225,7 +254,7 @@ export async function addCategory(
     throw new Error("Numele categoriei este obligatoriu.");
   }
   if (!isValidGroup(group)) {
-    throw new Error("Grupul categoriei nu este valid (nevoi, dorințe sau economii).");
+    throw new Error("Grupul categoriei nu este valid (nevoi, dorinte sau economii).");
   }
   const userId = await requireUserId();
 
@@ -236,7 +265,7 @@ export async function addCategory(
 
   const admin = createAdminClient();
 
-  // Poziția = după ultima categorie existentă.
+  // Poziția = după ultima categorie existentă (pozițiile implicite încep de la 1).
   const { data: last, error: lastError } = await admin
     .from("budget_categories")
     .select("position")
@@ -247,7 +276,7 @@ export async function addCategory(
   if (lastError) {
     throw new Error(`Nu am putut adăuga categoria: ${lastError.message}`);
   }
-  const nextPosition = (last?.position ?? -1) + 1;
+  const nextPosition = (last?.position ?? 0) + 1;
 
   const { error } = await admin.from("budget_categories").insert({
     budget_id: budgetId,
@@ -257,9 +286,6 @@ export async function addCategory(
     position: nextPosition,
   });
   if (error) {
-    if (error.code === "23505") {
-      throw new Error("Există deja o categorie cu acest nume.");
-    }
     throw new Error(`Nu am putut adăuga categoria: ${error.message}`);
   }
 
@@ -278,12 +304,9 @@ export async function renameCategory(categoryId: string, name: string): Promise<
   const admin = createAdminClient();
   const { error } = await admin
     .from("budget_categories")
-    .update({ name: trimmed, updated_at: new Date().toISOString() })
+    .update({ name: trimmed })
     .eq("id", categoryId);
   if (error) {
-    if (error.code === "23505") {
-      throw new Error("Există deja o categorie cu acest nume.");
-    }
     throw new Error(`Nu am putut redenumi categoria: ${error.message}`);
   }
 
@@ -306,16 +329,14 @@ export async function deleteCategory(categoryId: string): Promise<Budget> {
 
 /** Setează suma alocată unei categorii (≥ 0). Supra-alocarea nu e blocată, doar semnalată. */
 export async function setAllocation(categoryId: string, amount: number): Promise<Budget> {
-  if (!Number.isFinite(amount) || amount < 0) {
-    throw new Error("Suma nu poate fi negativă.");
-  }
+  requireAmount(amount, "suma");
   const userId = await requireUserId();
   const { month } = await requireOwnedCategory(userId, categoryId);
 
   const admin = createAdminClient();
   const { error } = await admin
     .from("budget_categories")
-    .update({ allocated: amount, updated_at: new Date().toISOString() })
+    .update({ allocated: amount })
     .eq("id", categoryId);
   if (error) {
     throw new Error(`Nu am putut salva alocarea: ${error.message}`);
@@ -342,9 +363,7 @@ export async function applyAllocations(
   }
 
   for (const item of list) {
-    if (!Number.isFinite(item.amount) || item.amount < 0) {
-      throw new Error("Suma nu poate fi negativă.");
-    }
+    requireAmount(item.amount, "suma");
   }
 
   const admin = createAdminClient();
@@ -357,11 +376,12 @@ export async function applyAllocations(
   if (ownError) {
     throw new Error(`Nu am putut verifica categoriile: ${ownError.message}`);
   }
-  const ownById = new Map((ownRows ?? []).map((row) => [row.id as string, row]));
+  // Id-urile sunt BIGINT (întorc number); normalizăm la string pentru comparație.
+  const ownById = new Map((ownRows ?? []).map((row) => [String(row.id), row]));
 
   // Dedup pe categoryId (ultima valoare câștigă) — altfel upsert-ul ar atinge
   // același rând de două ori. Fiecare categorie trebuie să fie din ACEST buget.
-  const amountById = new Map(list.map((item) => [item.categoryId, item.amount]));
+  const amountById = new Map(list.map((item) => [String(item.categoryId), item.amount]));
   for (const categoryId of amountById.keys()) {
     if (!ownById.has(categoryId)) {
       throw new Error("O categorie din listă nu aparține acestui buget.");
@@ -369,7 +389,6 @@ export async function applyAllocations(
   }
 
   if (amountById.size > 0) {
-    const now = new Date().toISOString();
     const rows = [...amountById.entries()].map(([categoryId, amount]) => {
       const current = ownById.get(categoryId);
       if (!current) {
@@ -382,7 +401,6 @@ export async function applyAllocations(
         group: current.group,
         position: current.position,
         allocated: amount,
-        updated_at: now,
       };
     });
 

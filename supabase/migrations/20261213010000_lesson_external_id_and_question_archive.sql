@@ -30,7 +30,7 @@ ALTER TABLE public.lessons
 ALTER TABLE public.questions
   ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ;
 
--- Rulează după 20261203180000_fix_questions_public_view.sql (#158) și păstrează tot ce face
+-- Rulează după 20261203180000_fix_questions_public_view.sql (#158) și după 20261212000000 (#178) și păstrează tot ce face
 -- aceasta: security_invoker = false, security_barrier = true și doar dreptul de citire pentru
 -- cei logați. În plus, ascunde întrebările arhivate.
 DROP VIEW IF EXISTS public.questions_public;

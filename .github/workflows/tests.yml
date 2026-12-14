@@ -1,0 +1,53 @@
+# Testele automate CacheFlow: unit, integrare și E2E, pe Supabase LOCAL (Docker în runner).
+# Nu folosește secrete și nu atinge baza de producție. Detalii în TESTING.md, „Teste automate”.
+name: Teste automate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  teste:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: tests/requirements.txt
+
+      - name: Instalează pachetele npm
+        run: npm ci
+
+      - name: Pregătește mediul Python și browserele Playwright
+        run: |
+          python -m venv tests/.venv
+          tests/.venv/bin/pip install -r tests/requirements.txt
+          tests/.venv/bin/python -m playwright install --with-deps chromium webkit
+
+      - name: Rulează toate testele
+        run: npm run test:all
+
+      - name: Încarcă rapoartele
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: test-results/
+          retention-days: 14

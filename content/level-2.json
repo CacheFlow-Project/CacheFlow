@@ -5,6 +5,7 @@
   "tool": "joc-decizii",
   "lessons": [
     {
+      "id": "L2-L01",
       "position": 1,
       "title": "Care e treaba cu economisirea?",
       "video_url": "https://www.youtube-nocookie.com/embed/Ald3YHjFqSg",
@@ -12,6 +13,7 @@
       "description": "Cum pui bani deoparte pentru un lucru pe care ți-l dorești sau pentru o cheltuială neprevăzută."
     },
     {
+      "id": "L2-L02",
       "position": 2,
       "title": "Fondul de urgență",
       "video_url": "https://www.youtube-nocookie.com/embed/utt-E8MhxtM",

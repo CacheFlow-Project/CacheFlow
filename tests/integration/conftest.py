@@ -35,4 +35,9 @@ def user_with_activity(api: SupabaseApi, make_user, level_1) -> QaUser:
         "wrong_answers",
         {"user_id": user.id, "attempt_id": attempt["id"], "question_id": question["id"], "given_answer": "[1]"},
     )
+    # După #48, attempt_answers se citește doar pentru încercări încheiate. Răspunsurile se
+    # inserează cât încercarea e deschisă (triggerul le respinge după `finished_at`), apoi o finalizăm.
+    api.write(
+        "PATCH", "quiz_attempts", api.admin_headers(), {"finished_at": "2026-12-01T10:05:00Z"}, f"id=eq.{attempt['id']}"
+    )
     return user

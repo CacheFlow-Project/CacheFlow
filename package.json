@@ -13,9 +13,16 @@
     "typecheck": "tsc --noEmit",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "format:check": "prettier --check .",
     "test": "node --test --disable-warning=MODULE_TYPELESS_PACKAGE_JSON \"lib/**/*.test.mjs\"",
-    "seed": "node --env-file=.env.local --disable-warning=MODULE_TYPELESS_PACKAGE_JSON backend/seed.mjs"
+    "seed": "node --env-file=.env.local --disable-warning=MODULE_TYPELESS_PACKAGE_JSON backend/seed.mjs",
+    "db:test:start": "supabase start -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor",
+    "db:test:reset": "supabase db reset",
+    "db:test:seed": "node --env-file=.env.test --disable-warning=MODULE_TYPELESS_PACKAGE_JSON backend/seed.mjs",
+    "db:test:stop": "supabase stop",
+    "test:e2e:server": "bash tests/serve_app.sh",
+    "test:integration": "cd tests && .venv/bin/pytest integration",
+    "test:e2e": "cd tests && .venv/bin/pytest e2e",
+    "test:all": "bash tests/run_all.sh"
   },
   "dependencies": {
     "@supabase/ssr": "0.12.7",
@@ -33,6 +40,7 @@
     "eslint-config-next": "16.4.5",
     "prettier": "3.9.10",
     "prettier-plugin-tailwindcss": "0.8.1",
+    "supabase": "3.5.0",
     "tailwindcss": "^4",
     "typescript": "^5"
   }

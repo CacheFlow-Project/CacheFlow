@@ -15,8 +15,8 @@ export type Level = {
   steps: LevelSteps;
 };
 
-// DATE TEMPORARE (#4). Starea reală a nivelurilor vine din #78 ([BE] Starea nivelurilor),
-// în Sprint 2. Atunci se înlocuiește doar această listă.
+// DATE TEMPORARE (#4). Ecranele din Studiu citesc starea reală cu getStudyTree (#114).
+// Lista mai e folosită de pagina Acasă (până la #62) și pentru adresele /nivel/[id].
 export const LEVELS: Level[] = [
   {
     id: 1,
@@ -43,10 +43,6 @@ export const LEVELS: Level[] = [
     steps: { lessons: false, practice: false, tool: false },
   },
 ];
-
-export function getLevel(id: number): Level | undefined {
-  return LEVELS.find((level) => level.id === id);
-}
 
 export const LEVEL_BADGE: Record<LevelState, { status: Status; label: string }> = {
   locked: { status: "locked", label: "Blocat" },

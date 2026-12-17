@@ -40,3 +40,9 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# teste Python (tests/)
+/tests/.venv/
+.pytest_cache/
+__pycache__/
+/test-results/

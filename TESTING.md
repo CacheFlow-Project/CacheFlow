@@ -47,6 +47,60 @@ Emularea din DevTools e bună pentru verificări rapide, dar înainte de „Done
 
 Un card ajunge în `Done` doar după aprobarea QA (vezi [CONTRIBUTING.md](CONTRIBUTING.md)).
 
+## Teste automate
+
+Testele automate rulează pe un **Supabase local, în Docker**. Nu ating baza de producție și nu au nevoie de chei reale.
+
+| Nivel     | Unde                | Ce verifică                                                                               |
+| --------- | ------------------- | ----------------------------------------------------------------------------------------- |
+| Unit      | `lib/*.test.mjs`    | Calculul soldului, răspunsul exact, rutele publice, conținutul din `content/`             |
+| Integrare | `tests/integration` | Migrațiile de la zero, RLS pe toate tabelele, `questions_public`, înregistrarea, importul |
+| E2E       | `tests/e2e`         | Fluxurile din browser (Python + Playwright, Page Object Model în `tests/e2e/pages`)       |
+
+### O singură comandă
+
+Ai nevoie de Docker pornit, Node 24 și Python 3. Apoi:
+
+```bash
+npm ci
+npm run test:all
+```
+
+Comanda face totul, de la zero:
+
+1. rulează testele unitare;
+2. pornește Supabase local, rulează toate migrațiile și importă conținutul;
+3. construiește aplicația și o pornește pe `http://localhost:3100`;
+4. rulează testele de integrare și E2E pe desktop (Chrome, 1440 px și 375 px), Pixel 7 și iPhone 13 (Safari/WebKit);
+5. oprește aplicația, chiar dacă un test pică.
+
+Rapoartele ajung în `test-results/`. Pentru testele picate se salvează și capturi de ecran și trace-uri Playwright, care se deschid cu `tests/.venv/bin/playwright show-trace <fișier>`.
+
+### Pe bucăți
+
+| Comandă                    | Ce face                                                     |
+| -------------------------- | ----------------------------------------------------------- |
+| `npm test`                 | Doar testele unitare                                        |
+| `npm run db:test:start`    | Pornește Supabase local                                     |
+| `npm run db:test:reset`    | Rulează toate migrațiile de la zero (șterge datele locale)  |
+| `npm run db:test:seed`     | Importă lecțiile și întrebările din `content/`              |
+| `npm run test:e2e:server`  | Construiește și pornește aplicația de test pe portul 3100   |
+| `npm run test:integration` | Testele de integrare                                        |
+| `npm run test:e2e`         | Testele E2E; ex. `npm run test:e2e -- -k practice --headed` |
+| `npm run db:test:stop`     | Oprește Supabase local                                      |
+
+### În GitHub
+
+Workflow-ul `.github/workflows/tests.yml` rulează `npm run test:all` la fiecare PR și la fiecare push în `main`. Rapoartele se descarcă din pagina rulării, la **Artifacts**.
+
+### Ce rămâne manual
+
+- redarea efectivă a clipurilor YouTube; automat se verifică doar că playerul e `youtube-nocookie` și că fiecare clip există;
+- verificarea pe un telefon real, înainte de `Done`; automat se folosește emularea Pixel 7 și iPhone 13;
+- corectitudinea financiară a conținutului, verificată de tester și aprobată de PO.
+
+Testele pentru testul de nivel (#87) sunt scrise, dar sunt sărite cât timp ecranul nu există. Pornesc singure când apare.
+
 ## Raportarea unui bug
 
 Bug-urile se raportează pe GitHub: **Issues → New issue**, cu șablonul din `.github/ISSUE_TEMPLATE/`. Autorul atribuie issue-ul developerului sau perechii responsabile.

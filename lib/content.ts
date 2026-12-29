@@ -3,6 +3,8 @@
 // Fișierul conține doar sintaxă TypeScript care se poate elimina (fără enum), ca Node să-l poată rula direct.
 
 export type LessonContent = {
+  /** Id stabil, ex. "L1-L01". Nu se schimbă după ce lecția a fost importată (#150). */
+  id: string;
   position: number;
   title: string;
   video_url: string;
@@ -49,6 +51,7 @@ function validateLesson(lesson: unknown): string[] {
   if (!isObject(lesson)) return ["trebuie să fie un obiect."];
 
   const errors: string[] = [];
+  if (!isText(lesson.id)) errors.push("id lipsește sau e gol.");
   if (!isIntegerAtLeast(lesson.position, 1))
     errors.push("position trebuie să fie un număr întreg ≥ 1.");
   if (!isText(lesson.title)) errors.push("title lipsește sau e gol.");
@@ -95,7 +98,7 @@ function validateQuestion(question: unknown): string[] {
 
 /**
  * Verifică un fișier de nivel. Întoarce lista de erori, goală dacă fișierul e valid.
- * Fiecare eroare spune unde apare: lecția (după poziție în listă) sau întrebarea (după id).
+ * Fiecare eroare spune unde apare: lecția sau întrebarea (după id, sau după poziția în listă dacă id-ul lipsește).
  */
 export function validateLevel(data: unknown): string[] {
   if (!isObject(data)) return ["fișierul trebuie să conțină un obiect JSON."];
@@ -112,8 +115,15 @@ export function validateLevel(data: unknown): string[] {
   if (!Array.isArray(data.lessons)) {
     errors.push("lessons trebuie să fie o listă.");
   } else {
+    const seenLessonIds = new Set<string>();
     data.lessons.forEach((lesson, i) => {
-      for (const error of validateLesson(lesson)) errors.push(`lecția ${i + 1}: ${error}`);
+      const id = isObject(lesson) && isText(lesson.id) ? lesson.id : null;
+      const label = id ?? `lecția ${i + 1}`;
+      for (const error of validateLesson(lesson)) errors.push(`${label}: ${error}`);
+      if (id !== null) {
+        if (seenLessonIds.has(id)) errors.push(`${id}: id-ul apare de mai multe ori în fișier.`);
+        seenLessonIds.add(id);
+      }
     });
   }
 

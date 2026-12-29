@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createAttempt, saveAnswer, finishAttempt } from "./attempts";
 import { getStudyTree } from "./levels";
+import { buildReview, type AttemptReviewItem } from "./attempt-review";
 import { selectTestItems, LEVEL_TEST_QUESTION_COUNT } from "@/lib/level-test";
 
 /** Întrebare trimisă în browser în timpul testului: FĂRĂ răspunsurile corecte și explicația. */
@@ -13,16 +14,8 @@ type PublicQuestion = {
   options: string[];
 };
 
-/** O întrebare din review-ul de la final: aici e permis să ajungă corectitudinea + explicația. */
-export type LevelTestReviewItem = {
-  questionId: number;
-  questionText: string;
-  options: string[];
-  selected: number[];
-  correctAnswers: number[];
-  isCorrect: boolean;
-  explanation: string | null;
-};
+/** O întrebare din review-ul de la final (forma comună cu examenul final). */
+export type LevelTestReviewItem = AttemptReviewItem;
 
 /** Întoarce id-ul utilizatorului din sesiune. Niciodată din parametri de browser. */
 async function requireUserId(): Promise<string> {
@@ -145,73 +138,6 @@ export async function saveTestAnswer(attemptId: number, questionId: number, sele
   }
 
   return saveAnswer(attemptId, questionId, selected);
-}
-
-/**
- * Review-ul de la final: TOATE cele 10 întrebări servite (setul de pe încercare),
- * îmbinate cu răspunsurile date — întrebările fără răspuns apar cu `selected: []` și
- * `isCorrect: false`. Cheia de răspuns și explicația se citesc DOAR pe server (admin)
- * și se întorc abia după încheierea testului.
- *
- * Proprietarul încercării e deja verificat de apelant (`finishLevelTest`), deci aici
- * citim cu clientul admin.
- */
-async function buildReview(attemptId: number): Promise<LevelTestReviewItem[]> {
-  const admin = createAdminClient();
-
-  // Setul servit, ca review-ul să acopere toate întrebările, nu doar cele răspunse.
-  const { data: attempt, error: attemptError } = await admin
-    .from("quiz_attempts")
-    .select("question_ids")
-    .eq("id", attemptId)
-    .single();
-
-  if (attemptError || !attempt) {
-    throw new Error("Încercarea nu există.");
-  }
-  const servedIds = (attempt.question_ids as number[] | null) ?? [];
-  if (servedIds.length === 0) {
-    return [];
-  }
-
-  // Răspunsurile date (pot fi mai puține decât setul servit).
-  const { data: answers, error: answersError } = await admin
-    .from("attempt_answers")
-    .select("question_id, selected, is_correct")
-    .eq("attempt_id", attemptId);
-
-  if (answersError) {
-    throw new Error(`Nu am putut încărca răspunsurile: ${answersError.message}`);
-  }
-  const answerById = new Map((answers ?? []).map((row) => [row.question_id as number, row]));
-
-  // Cheia de răspuns + explicația: doar pe server (admin ocolește RLS pe `questions`).
-  const { data: questions, error: questionsError } = await admin
-    .from("questions")
-    .select("id, question_text, options, correct_answers, explanation")
-    .in("id", servedIds);
-
-  if (questionsError) {
-    throw new Error(`Nu am putut încărca întrebările: ${questionsError.message}`);
-  }
-  const questionById = new Map(
-    (questions ?? []).map((question) => [question.id as number, question]),
-  );
-
-  // Ordinea servită; întrebările fără răspuns apar cu selected:[] și isCorrect:false.
-  return servedIds.map((questionId) => {
-    const question = questionById.get(questionId);
-    const answer = answerById.get(questionId);
-    return {
-      questionId,
-      questionText: (question?.question_text as string) ?? "",
-      options: (question?.options as string[]) ?? [],
-      selected: (answer?.selected as number[] | undefined) ?? [],
-      correctAnswers: (question?.correct_answers as number[]) ?? [],
-      isCorrect: (answer?.is_correct as boolean | undefined) ?? false,
-      explanation: (question?.explanation as string | null) ?? null,
-    };
-  });
 }
 
 /**

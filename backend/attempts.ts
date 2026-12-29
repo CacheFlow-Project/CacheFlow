@@ -3,7 +3,9 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isExactMatch } from "@/lib/questions";
+import { FINAL_EXAM_QUESTION_COUNT } from "@/lib/final-exam";
 import { getExamOverview } from "./exam";
+import { getExamStopReason } from "./exam-limits";
 
 type AttemptType = "practice" | "level_test" | "final_exam";
 type EndedReason = "completed" | "timeout" | "max_mistakes";
@@ -13,10 +15,10 @@ const PASS_RATIO = 0.9;
 // Numărul de întrebări pe test (regulă de produs), folosit ca TOTAL la calculul
 // scorului — ca promovarea să nu poată fi obținută răspunzând la o singură întrebare.
 // level_test: 10 întrebări, minimum 9/10 (AGENTS.md §7).
-// final_exam: 20 întrebări (fluxul PO) — de confirmat cu PO-ul, nu e în AGENTS.md.
+// final_exam: 20 întrebări, minimum 18/20 (decizia PO de la #26).
 const TEST_QUESTION_COUNT: Record<"level_test" | "final_exam", number> = {
   level_test: 10,
-  final_exam: 20,
+  final_exam: FINAL_EXAM_QUESTION_COUNT,
 };
 
 /** Întoarce id-ul utilizatorului din sesiune. Niciodată din parametri de browser. */
@@ -105,7 +107,7 @@ export async function saveAnswer(
   // 1. Încercarea trebuie să fie a userului (RLS) și NEîncheiată.
   const { data: attempt, error: attemptError } = await supabase
     .from("quiz_attempts")
-    .select("id, type, level_id, finished_at, question_ids")
+    .select("id, type, level_id, started_at, finished_at, question_ids")
     .eq("id", attemptId)
     .single();
 
@@ -114,6 +116,15 @@ export async function saveAnswer(
   }
   if (attempt.finished_at) {
     throw new Error("Încercarea este deja încheiată.");
+  }
+
+  // Timpul și limita de greșeli de la examen se verifică AICI, nu doar în `saveExamAnswer`:
+  // și funcția asta poate fi apelată direct din browser (#90).
+  if (
+    attempt.type === "final_exam" &&
+    (await getExamStopReason(attemptId, attempt.started_at as string))
+  ) {
+    throw new Error("Examenul s-a oprit. Nu mai poți trimite răspunsuri.");
   }
 
   // 2. Citim cheia de răspuns DOAR pe server (admin ocolește RLS pe `questions`).
@@ -282,7 +293,7 @@ export async function finishAttempt(attemptId: number, reason: EndedReason) {
   // Citim încercarea cu clientul de sesiune — RLS garantează că e a userului.
   const { data: attempt, error: attemptError } = await supabase
     .from("quiz_attempts")
-    .select("id, type, finished_at")
+    .select("id, type, started_at, finished_at")
     .eq("id", attemptId)
     .single();
 
@@ -292,6 +303,13 @@ export async function finishAttempt(attemptId: number, reason: EndedReason) {
   if (attempt.finished_at) {
     throw new Error("Încercarea este deja încheiată.");
   }
+
+  // La examen motivul îl stabilește serverul: altfel un apel direct cu "completed" ar
+  // putea promova un examen oprit pentru că a expirat timpul (#90).
+  const endedReason: EndedReason =
+    attempt.type === "final_exam"
+      ? ((await getExamStopReason(attemptId, attempt.started_at as string)) ?? "completed")
+      : reason;
 
   // Totalul la test/examen e dimensiunea testului (nu doar câte întrebări s-a răspuns),
   // ca scorul să nu poată fi trecut răspunzând la o singură întrebare.
@@ -310,7 +328,7 @@ export async function finishAttempt(attemptId: number, reason: EndedReason) {
     .rpc("finish_attempt", {
       p_attempt_id: attemptId,
       p_user_id: userId,
-      p_reason: reason,
+      p_reason: endedReason,
       p_test_total: testTotal,
       p_pass_min: passMin,
     })

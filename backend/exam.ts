@@ -2,6 +2,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { getStudyTree } from "./levels";
+import { countWrongQuestions } from "./wrong-questions";
 
 export type ExamItemState = "locked" | "available" | "passed";
 
@@ -32,6 +33,8 @@ export type FinalExamOverview = {
 export type ExamOverview = {
   levelTests: LevelTestOverview[];
   finalExam: FinalExamOverview;
+  /** Câte întrebări greșite nerezolvate are userul („Întrebările mele greșite”, #88). */
+  wrongQuestionsCount: number;
 };
 
 type AttemptRow = {
@@ -85,13 +88,14 @@ export async function getExamOverview(): Promise<ExamOverview> {
   }
   const userId = user.id;
 
-  const [levels, attemptsRes] = await Promise.all([
+  const [levels, attemptsRes, wrongQuestions] = await Promise.all([
     getStudyTree(),
     supabase
       .from("quiz_attempts")
       .select("type, level_id, score, total_questions, passed, finished_at")
       .eq("user_id", userId)
       .in("type", ["level_test", "final_exam"]),
+    countWrongQuestions(),
   ]);
 
   if (attemptsRes.error) {
@@ -164,5 +168,5 @@ export async function getExamOverview(): Promise<ExamOverview> {
     pendingTests: finalState === "locked" ? pendingTests : [],
   };
 
-  return { levelTests, finalExam };
+  return { levelTests, finalExam, wrongQuestionsCount: wrongQuestions.total };
 }

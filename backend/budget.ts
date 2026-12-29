@@ -3,13 +3,18 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
-  isValidMonth,
   isValidGroup,
   monthToFirstDay,
   summarizeAllocations,
   MAX_BUDGET_AMOUNT,
   type BudgetGroup,
 } from "@/lib/budget-month";
+import {
+  getOwnedBudgetId,
+  requireMonth,
+  requireOwnedCategory,
+  requireUserId,
+} from "./budget-access";
 
 export type BudgetCategory = {
   id: string;
@@ -31,23 +36,6 @@ export type Budget = {
   overAllocated: boolean;
 };
 
-/** Întoarce id-ul utilizatorului din sesiune. Niciodată din parametri de browser. */
-async function requireUserId(): Promise<string> {
-  const supabase = await createClient();
-  const { data, error } = await supabase.auth.getUser();
-  if (error || !data.user) {
-    throw new Error("Neautentificat.");
-  }
-  return data.user.id;
-}
-
-/** Validează formatul lunii; aruncă un mesaj clar în română dacă e greșit. */
-function requireMonth(month: string): void {
-  if (!isValidMonth(month)) {
-    throw new Error("Luna nu este validă (format AAAA-LL).");
-  }
-}
-
 /** Validează o sumă de bani: finită, ≥ 0 și sub limita coloanei NUMERIC(12, 2). */
 function requireAmount(value: number, kind: "venit" | "suma"): void {
   if (!Number.isFinite(value) || value < 0) {
@@ -58,63 +46,6 @@ function requireAmount(value: number, kind: "venit" | "suma"): void {
   if (value > MAX_BUDGET_AMOUNT) {
     throw new Error(kind === "venit" ? "Venitul este prea mare." : "Suma este prea mare.");
   }
-}
-
-/** Id-ul bugetului propriu pentru luna dată, sau null dacă nu există. Citire pe server. */
-async function getOwnedBudgetId(userId: string, month: string): Promise<string | null> {
-  const admin = createAdminClient();
-  const { data, error } = await admin
-    .from("budgets")
-    .select("id")
-    .eq("user_id", userId)
-    .eq("month", monthToFirstDay(month))
-    .maybeSingle();
-
-  if (error) {
-    throw new Error(`Nu am putut verifica bugetul: ${error.message}`);
-  }
-  return data ? String(data.id) : null;
-}
-
-/**
- * Verifică pe server că o categorie aparține bugetului utilizatorului și întoarce
- * bugetul (id + lună „AAAA-LL"). `categoryId` vine din browser, deci îl validăm —
- * service_role ocolește RLS, așa că proprietatea o verificăm explicit.
- */
-async function requireOwnedCategory(
-  userId: string,
-  categoryId: string,
-): Promise<{ budgetId: string; month: string }> {
-  const admin = createAdminClient();
-
-  const { data: category, error } = await admin
-    .from("budget_categories")
-    .select("budget_id")
-    .eq("id", categoryId)
-    .maybeSingle();
-
-  if (error) {
-    throw new Error(`Nu am putut verifica categoria: ${error.message}`);
-  }
-  if (!category) {
-    throw new Error("Categoria nu există sau nu îți aparține.");
-  }
-
-  const { data: budget, error: budgetError } = await admin
-    .from("budgets")
-    .select("user_id, month")
-    .eq("id", category.budget_id)
-    .maybeSingle();
-
-  if (budgetError) {
-    throw new Error(`Nu am putut verifica bugetul: ${budgetError.message}`);
-  }
-  if (!budget || budget.user_id !== userId) {
-    throw new Error("Categoria nu există sau nu îți aparține.");
-  }
-
-  // `month` vine ca dată (prima zi a lunii); API-ul lucrează cu „AAAA-LL".
-  return { budgetId: String(category.budget_id), month: String(budget.month).slice(0, 7) };
 }
 
 /**

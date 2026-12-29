@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import type { Level } from "@/lib/levels";
 import { getStudyTree } from "./levels";
+import { countWrongQuestions } from "./wrong-questions";
 
 export type HomeSummary = {
   /** Nivelul curent din Studiu (cel deschis), sau null dacă nu există. */
@@ -16,6 +17,8 @@ export type HomeSummary = {
   finalExamAvailable: boolean;
   /** Examenul final e deja trecut. */
   finalExamPassed: boolean;
+  /** Câte întrebări greșite nerezolvate are userul („Întrebările mele greșite”, #88). */
+  wrongQuestionsCount: number;
   /** Venitul lunii curente din „Bugetul meu", sau null dacă nu există încă. */
   monthlyIncome: number | null;
   /** Toate nivelurile, cu starea și pașii lor (din getStudyTree), ca Acasă să nu le citească a doua oară. */
@@ -42,7 +45,7 @@ export async function getHomeSummary(): Promise<HomeSummary> {
   }
   const userId = user.id;
 
-  const [levels, passedTestsRes, finalExamRes] = await Promise.all([
+  const [levels, passedTestsRes, finalExamRes, wrongQuestions] = await Promise.all([
     getStudyTree(),
     supabase
       .from("quiz_attempts")
@@ -57,6 +60,7 @@ export async function getHomeSummary(): Promise<HomeSummary> {
       .eq("type", "final_exam")
       .eq("passed", true)
       .limit(1),
+    countWrongQuestions(),
   ]);
 
   if (passedTestsRes.error) {
@@ -83,6 +87,7 @@ export async function getHomeSummary(): Promise<HomeSummary> {
     testsPassedCount,
     finalExamAvailable,
     finalExamPassed,
+    wrongQuestionsCount: wrongQuestions.total,
     monthlyIncome: null,
     levels,
   };
